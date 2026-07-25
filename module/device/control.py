@@ -39,6 +39,21 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             return int(fx), int(fy)
         return int(x1 + x * cw / 1280), int(y1 + y * ch / 720)
 
+    def _hierarchy_native_to_720p(self, x, y):
+        """Map a native UI-hierarchy coordinate back into 720p working space.
+
+        HierarchyButton bounds come from uiautomator2 in native pixels. Methods
+        that consume native pixels (ADB, uiautomator2) use them directly, but
+        minitouch and MaaTouch still self-scale from their own 720p banner, so
+        the native coordinate must first return to 720p and then go through
+        ``_native_coord()`` again.
+        """
+        x1, y1, x2, y2 = self.screen_area
+        cw, ch = x2 - x1, y2 - y1
+        if cw <= 0 or ch <= 0:
+            cw, ch = 1280, 720
+        return int((x - x1) * 1280 / cw), int((y - y1) * 720 / ch)
+
     @cached_property
     def click_methods(self):
         return {
@@ -61,14 +76,23 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
-        x, y = self._native_coord(x, y)
+        method = self.config.Emulator_ControlMethod
+        from module.device.method.utils import HierarchyButton
+        if isinstance(button, HierarchyButton):
+            # Button coordinates live in native device pixels. uiautomator2 /
+            # ADB consume native pixels directly; minitouch / MaaTouch scale
+            # internally from a 720p banner, so map native -> 720p first and
+            # let _native_coord() produce their expected full-frame 720p point.
+            if method in ('minitouch', 'MaaTouch'):
+                x, y = self._hierarchy_native_to_720p(x, y)
+                x, y = self._native_coord(x, y)
+        else:
+            # Button coordinates live in the 720p working space.
+            x, y = self._native_coord(x, y)
         logger.info(
             'Click %s @ %s' % (point2str(x, y), button)
         )
-        method = self.click_methods.get(
-            self.config.Emulator_ControlMethod,
-            self.click_adb
-        )
+        method = self.click_methods.get(method, self.click_adb)
         method(x, y)
 
     def multi_click(self, button, n, interval=(0.1, 0.2)):
