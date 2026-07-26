@@ -89,6 +89,8 @@ Error:
     mode: yaml
     value: 'provider: null'
   ScreenshotLength: 1
+  AutoRestart: true
+  AutoRestartDelay: 600
 Optimization:
   ScreenshotInterval: 0.3
   CombatScreenshotInterval: 1.0
@@ -96,6 +98,13 @@ Optimization:
   WhenTaskQueueEmpty:
     value: goto_main
     option: [ stay_there, goto_main, close_game ]
+Sleep:
+  SleepEnable:
+    value: false
+    type: checkbox
+    option: [ true, false ]
+  SleepTime:
+    value: 02:00-08:00
 DropRecord:
   SaveFolder: ./screenshots
   AzurStatsID: null

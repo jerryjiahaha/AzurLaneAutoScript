@@ -26,6 +26,8 @@ class AzurLaneAutoScript:
         # Failure count of tasks
         # Key: str, task name, value: int, failure count
         self.failure_record = {}
+        # Consecutive critical error count, reset on any successful task run
+        self.critical_error_count = 0
 
     @cached_property
     def config(self):
@@ -96,41 +98,33 @@ class AzurLaneAutoScript:
             if self.checker.is_available():
                 logger.critical('Game page unknown')
                 self.save_error_log()
-                handle_notify(
-                    self.config.Error_OnePushConfig,
+                raise CriticalError(
                     title=f"Alas <{self.config_name}> crashed",
                     content=f"<{self.config_name}> GamePageUnknownError",
                 )
-                exit(1)
             else:
                 self.checker.wait_until_available()
                 return False
         except ScriptError as e:
             logger.exception(e)
             logger.critical('This is likely to be a mistake of developers, but sometimes just random issues')
-            handle_notify(
-                self.config.Error_OnePushConfig,
+            raise CriticalError(
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> ScriptError",
             )
-            exit(1)
         except RequestHumanTakeover:
             logger.critical('Request human takeover')
-            handle_notify(
-                self.config.Error_OnePushConfig,
+            raise CriticalError(
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> RequestHumanTakeover",
             )
-            exit(1)
         except Exception as e:
             logger.exception(e)
             self.save_error_log()
-            handle_notify(
-                self.config.Error_OnePushConfig,
+            raise CriticalError(
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> Exception occured",
             )
-            exit(1)
 
     def save_error_log(self):
         """
@@ -165,6 +159,27 @@ class AzurLaneAutoScript:
     def restart(self):
         from module.handler.login import LoginHandler
         LoginHandler(self.config, device=self.device).app_restart()
+
+    def critical_error(self, title, content):
+        handle_notify(self.config.Error_OnePushConfig, title=title, content=content)
+        if not self.config.Error_AutoRestart:
+            exit(1)
+        self.critical_error_count += 1
+        if self.critical_error_count > 3:
+            logger.critical(f'Alas <{self.config_name}> auto restart failed 3 times, give up')
+            exit(1)
+        delay = self.config.Error_AutoRestartDelay
+        logger.info(f'Critical error: {content}. Auto restart game and scheduler in {delay}s')
+        time.sleep(delay)
+        try:
+            self.restart()
+        except Exception as e:
+            logger.warning(f'Game restart failed, continue scheduler restart: {e}')
+        del_cached_property(self, 'config')
+        del_cached_property(self, 'device')
+        self.failure_record.clear()
+        self.is_first_task = False
+        return True
 
     def start(self):
         from module.handler.login import LoginHandler
@@ -495,6 +510,21 @@ class AzurLaneAutoScript:
             str: Name of the next task.
         """
         while 1:
+            # Sleep time window check
+            sleep_enable = self.config.data.get('Alas', {}).get('Sleep', {}).get('SleepEnable', False)
+            if sleep_enable:
+                from module.base.timer import future_time_range, time_range_active
+                sleep_time = self.config.data.get('Alas', {}).get('Sleep', {}).get('SleepTime', '02:00-08:00')
+                sleep_range = future_time_range(sleep_time)
+                if time_range_active(sleep_range):
+                    # Calculate time until sleep window ends
+                    now = datetime.now()
+                    wait_seconds = (sleep_range[1] - now).total_seconds() + 60
+                    logger.hr(f'Sleep', 0)
+                    logger.info(f'Sleep time active until {sleep_range[1].strftime("%H:%M")}, waiting {wait_seconds:.0f}s')
+                    self.device.sleep(wait_seconds)
+                    del_cached_property(self, 'config')
+                    continue
             task = self.config.get_next()
             self.config.task = task
             self.config.bind(task)
@@ -527,6 +557,7 @@ class AzurLaneAutoScript:
                     if not self.wait_until(task.next_run):
                         del_cached_property(self, 'config')
                         continue
+                    continue
                 elif method == 'stay_there':
                     logger.info('Stay there during wait')
                     release_resources()
@@ -534,6 +565,7 @@ class AzurLaneAutoScript:
                     if not self.wait_until(task.next_run):
                         del_cached_property(self, 'config')
                         continue
+                    continue
                 else:
                     logger.warning(f'Invalid Optimization_WhenTaskQueueEmpty: {method}, fallback to stay_there')
                     release_resources()
@@ -541,6 +573,7 @@ class AzurLaneAutoScript:
                     if not self.wait_until(task.next_run):
                         del_cached_property(self, 'config')
                         continue
+                    continue
             break
 
         AzurLaneConfig.is_hoarding_task = False
@@ -584,7 +617,12 @@ class AzurLaneAutoScript:
             self.device.stuck_record_clear()
             self.device.click_record_clear()
             logger.hr(task, level=0)
-            success = self.run(inflection.underscore(task))
+            try:
+                success = self.run(inflection.underscore(task))
+            except CriticalError as e:
+                if self.critical_error(e.title, e.content):
+                    continue
+                break
             logger.info(f'Scheduler: End task `{task}`')
             self.is_first_task = False
 
@@ -599,14 +637,15 @@ class AzurLaneAutoScript:
                 logger.critical("Possible reason #2: There is a problem with this task. "
                                 "Please contact developers or try to fix it yourself.")
                 logger.critical('Request human takeover')
-                handle_notify(
-                    self.config.Error_OnePushConfig,
+                if self.critical_error(
                     title=f"Alas <{self.config_name}> crashed",
                     content=f"<{self.config_name}> RequestHumanTakeover\nTask `{task}` failed 3 or more times.",
-                )
-                exit(1)
+                ):
+                    continue
+                break
 
             if success:
+                self.critical_error_count = 0
                 del_cached_property(self, 'config')
                 continue
             elif self.config.Error_HandleError:

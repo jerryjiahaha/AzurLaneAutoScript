@@ -539,6 +539,14 @@
     "ScreenshotLength": {
       "name": "Record Screenshot(s)",
       "help": "Number of screenshots saved when exception occurs"
+    },
+    "AutoRestart": {
+      "name": "Auto Restart",
+      "help": "On critical errors, notify then wait ErrorAutoRestartDelay seconds and restart the game and scheduler instead of exiting. Gives up after 3 consecutive attempts."
+    },
+    "AutoRestartDelay": {
+      "name": "Auto Restart Delay",
+      "help": "Seconds to wait before auto-restarting after a critical error."
     }
   },
   "Optimization": {
@@ -564,6 +572,22 @@
       "stay_there": "Stay There",
       "goto_main": "Goto Main Page",
       "close_game": "Close Game"
+    }
+  },
+  "Sleep": {
+    "_info": {
+      "name": "Sleep",
+      "help": ""
+    },
+    "SleepEnable": {
+      "name": "Sleep Enable",
+      "help": "Enable a daily sleep window during which no tasks will run",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "Sleep Time",
+      "help": "Daily sleep time range in 'HH:MM-HH:MM' format, e.g. '02:00-08:00'. Overnight ranges like '23:00-06:00' are supported."
     }
   },
   "DropRecord": {

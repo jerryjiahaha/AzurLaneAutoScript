@@ -69,3 +69,10 @@ class RequestHumanTakeover(Exception):
 
 class HardNotSatisfied(RequestHumanTakeover):
     pass
+
+
+class CriticalError(Exception):
+    def __init__(self, title, content):
+        super().__init__(content)
+        self.title = title
+        self.content = content

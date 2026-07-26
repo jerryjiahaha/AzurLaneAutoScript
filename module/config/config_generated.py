@@ -36,12 +36,18 @@ class GeneratedConfig:
     Error_SaveError = True
     Error_OnePushConfig = 'provider: null'
     Error_ScreenshotLength = 1
+    Error_AutoRestart = True
+    Error_AutoRestartDelay = 600
 
     # Group `Optimization`
     Optimization_ScreenshotInterval = 0.3
     Optimization_CombatScreenshotInterval = 1.0
     Optimization_TaskHoardingDuration = 0
     Optimization_WhenTaskQueueEmpty = 'goto_main'  # stay_there, goto_main, close_game
+
+    # Group `Sleep`
+    Sleep_SleepEnable = False  # True, False
+    Sleep_SleepTime = '02:00-08:00'
 
     # Group `DropRecord`
     DropRecord_SaveFolder = './screenshots'

@@ -539,6 +539,14 @@
     "ScreenshotLength": {
       "name": "出錯時，保留最後 X 張截圖",
       "help": ""
+    },
+    "AutoRestart": {
+      "name": "Error.AutoRestart.name",
+      "help": "Error.AutoRestart.help"
+    },
+    "AutoRestartDelay": {
+      "name": "Error.AutoRestartDelay.name",
+      "help": "Error.AutoRestartDelay.help"
     }
   },
   "Optimization": {
@@ -564,6 +572,22 @@
       "stay_there": "停在原處",
       "goto_main": "前往主界面",
       "close_game": "關閉遊戲"
+    }
+  },
+  "Sleep": {
+    "_info": {
+      "name": "Sleep._info.name",
+      "help": "Sleep._info.help"
+    },
+    "SleepEnable": {
+      "name": "Sleep.SleepEnable.name",
+      "help": "Sleep.SleepEnable.help",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "Sleep.SleepTime.name",
+      "help": "Sleep.SleepTime.help"
     }
   },
   "DropRecord": {
