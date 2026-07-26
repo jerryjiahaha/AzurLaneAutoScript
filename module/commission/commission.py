@@ -617,6 +617,10 @@ class RewardCommission(UI, InfoHandler):
         # Scheduler
         total = self.daily.add_by_eq(self.urgent)
         future_finish = sorted([f for f in total.get('finish_time') if f is not None])
+        # Apply random delay to avoid robotic collection timing
+        from module.base.utils import ensure_time
+        delay = ensure_time(self.config.Commission_RandomDelay)
+        future_finish = [f + timedelta(seconds=delay) for f in future_finish]
         logger.info(f'Commission finish: {[str(f) for f in future_finish]}')
         if len(future_finish):
             self.config.task_delay(target=future_finish)

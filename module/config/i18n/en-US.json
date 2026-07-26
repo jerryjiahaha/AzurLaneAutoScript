@@ -1465,6 +1465,10 @@
     "DoMajorCommission": {
       "name": "Do Major Commissions",
       "help": "1200 oil commission is now outdated, the yield is very low, it is recommended to disable"
+    },
+    "RandomDelay": {
+      "name": "Random Delay",
+      "help": "Random delay in seconds added to expedition finish time before collection, to avoid robotic timing. Format: 'min-max', e.g. '200-1200'."
     }
   },
   "Tactical": {
