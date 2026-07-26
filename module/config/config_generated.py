@@ -16,6 +16,8 @@ class GeneratedConfig:
     Scheduler_SuccessInterval = 0
     Scheduler_FailureInterval = 120
     Scheduler_ServerUpdate = '00:00'
+    Scheduler_SleepEnable = False  # True, False
+    Scheduler_SleepTime = '02:00-08:00'
 
     # Group `Emulator`
     Emulator_Serial = 'auto'

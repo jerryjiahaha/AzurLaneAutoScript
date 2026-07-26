@@ -495,6 +495,20 @@ class AzurLaneAutoScript:
             str: Name of the next task.
         """
         while 1:
+            # Sleep time window check
+            if self.config.Scheduler_SleepEnable:
+                from datetime import datetime
+                from module.base.timer import future_time_range, time_range_active
+                sleep_range = future_time_range(self.config.Scheduler_SleepTime)
+                if time_range_active(sleep_range):
+                    # Calculate time until sleep window ends
+                    now = datetime.now()
+                    wait_seconds = (sleep_range[1] - now).total_seconds() + 60
+                    logger.hr(f'Sleep', 0)
+                    logger.info(f'Sleep time active until {sleep_range[1].strftime("%H:%M")}, waiting {wait_seconds:.0f}s')
+                    self.device.sleep(wait_seconds)
+                    del_cached_property(self, 'config')
+                    continue
             task = self.config.get_next()
             self.config.task = task
             self.config.bind(task)

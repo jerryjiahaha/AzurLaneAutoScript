@@ -20,6 +20,12 @@ Scheduler:
   ServerUpdate:
     value: 00:00
     display: hide
+  SleepEnable:
+    value: false
+    type: checkbox
+    option: [ true, false ]
+  SleepTime:
+    value: 02:00-08:00
 Emulator:
   Serial:
     value: auto
