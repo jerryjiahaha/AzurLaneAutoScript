@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 from typing import Callable, Generic, TypeVar
+from deploy.config import ExecutionError
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -214,7 +215,8 @@ class GitOverCdnClient:
 
     def git_reset(self):
         """
-        git reset --hard <commit>
+        Fetch remote and rebase local commits via temp worktree dry-run.
+        Errors out on conflict instead of reset --hard.
         """
         # Remove git lock
         for lock_file in [
