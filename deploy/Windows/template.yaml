@@ -57,6 +57,13 @@ Deploy:
     # [In most cases] Use true
     # [In few cases] Use false, if you have other programs using ADB.
     ReplaceAdb: true
+    # Whether to detect devices before replacing ADB
+    # If true: run `adb devices` first; if any device is found, skip ADB replace.
+    # If no device found, fallback to the full ADB replace (kill all and replace).
+    # Only effective when ReplaceAdb is true.
+    # [In most cases] Use false
+    # [Gentle mode] Use true, if you have other programs using ADB and want to avoid force-kill
+    GentleAdbReplace: false
     # Brute-force connect to all available emulator instances
     # [In most cases] Use true
     AutoConnect: true

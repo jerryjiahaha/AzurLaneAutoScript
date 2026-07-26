@@ -21,13 +21,23 @@ class AdbManager(EmulatorManager):
         logger.hr('Start ADB service', 0)
 
         if self.ReplaceAdb:
-            logger.hr('Replace ADB', 1)
-            self.adb_replace()
-            Progress.AdbReplace()
+            if self.GentleAdbReplace:
+                try:
+                    devices = self.adb_devices()
+                except Exception:
+                    devices = []
+                # Check for at least one device with status 'device'
+                if any(d.status == 'device' for d in devices):
+                    logger.hr('Devices detected, skip ADB replace', 1)
+                else:
+                    logger.hr('No devices detected, fallback to ADB replace', 1)
+                    self.adb_replace()
+                    Progress.AdbReplace()
+            else:
+                logger.hr('Replace ADB', 1)
+                self.adb_replace()
+                Progress.AdbReplace()
         if self.AutoConnect:
-            logger.hr('ADB Connect', 1)
-            self.brute_force_connect()
-            Progress.AdbConnect()
 
         if False:
             logger.hr('Uiautomator2 Init', 1)
