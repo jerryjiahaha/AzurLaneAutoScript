@@ -152,6 +152,9 @@ Deploy:
     # '["alas"]' specified "alas" config
     # '["alas","alas2"]' specified "alas" "alas2" configs
     Run: null
+    # Start the Electron window minimized to the taskbar on launch.
+    # [Default] false (window opens normally)
+    StartMinimized: false
     # SSL support
     # Only effective when both parameters below are set
     # --ssl-key. Path to SSL key file

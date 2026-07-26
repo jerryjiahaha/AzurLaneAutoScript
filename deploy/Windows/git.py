@@ -1,9 +1,11 @@
 import configparser
 import os
 import glob
+import shutil
+import subprocess
 import tempfile
 
-from deploy.Windows.config import DeployConfig
+from deploy.Windows.config import DeployConfig, ExecutionError
 from deploy.Windows.logger import Progress, logger
 from deploy.Windows.utils import cached_property
 from deploy.git_over_cdn.client import GitOverCdnClient
@@ -129,13 +131,16 @@ class GitManager(DeployConfig):
             temp_dir = tempfile.mkdtemp(prefix='alas_rebase_check_')
             try:
                 self.subprocess_execute([self.git, 'worktree', 'add', '--detach', temp_dir, 'HEAD'])
-                result = self.subprocess_execute(
+                process = subprocess.run(
                     [self.git, 'rebase', f'{source}/master'],
-                    cwd=temp_dir
+                    cwd=temp_dir, capture_output=True, text=True, timeout=300
                 )
-                if 'CONFLICT' in result:
+                if process.returncode != 0:
                     # Abort the temp worktree rebase
-                    self.subprocess_execute([self.git, 'rebase', '--abort'], cwd=temp_dir)
+                    subprocess.run(
+                        [self.git, 'rebase', '--abort'],
+                        cwd=temp_dir, capture_output=True, timeout=60
+                    )
                     logger.error('Rebase conflict detected in dry-run — manual resolution required')
                     raise RuntimeError(
                         f'Rebase conflict when rebasing onto {source}/master — manual resolution required'
