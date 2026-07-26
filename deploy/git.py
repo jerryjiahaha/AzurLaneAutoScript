@@ -1,4 +1,4 @@
-from deploy.config import DeployConfig
+from deploy.config import DeployConfig, ExecutionError
 from deploy.git_over_cdn.client import GitOverCdnClient
 from deploy.logger import logger
 from deploy.utils import *
