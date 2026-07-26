@@ -341,6 +341,16 @@
     "ServerUpdate": {
       "name": "Scheduler.ServerUpdate.name",
       "help": "Scheduler.ServerUpdate.help"
+    },
+    "SleepEnable": {
+      "name": "Scheduler.SleepEnable.name",
+      "help": "Scheduler.SleepEnable.help",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "Scheduler.SleepTime.name",
+      "help": "Scheduler.SleepTime.help"
     }
   },
   "Emulator": {
@@ -1440,6 +1450,10 @@
     "DoMajorCommission": {
       "name": "Commission.DoMajorCommission.name",
       "help": "Commission.DoMajorCommission.help"
+    },
+    "RandomDelay": {
+      "name": "Commission.RandomDelay.name",
+      "help": "Commission.RandomDelay.help"
     }
   },
   "Tactical": {

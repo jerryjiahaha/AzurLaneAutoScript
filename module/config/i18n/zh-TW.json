@@ -341,6 +341,16 @@
     "ServerUpdate": {
       "name": "伺服器更新時間",
       "help": "一些任務執行成功後，將推遲下一次執行伺服器更新的時間\n自動換算時區，一般不需要修改"
+    },
+    "SleepEnable": {
+      "name": "Scheduler.SleepEnable.name",
+      "help": "Scheduler.SleepEnable.help",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "Scheduler.SleepTime.name",
+      "help": "Scheduler.SleepTime.help"
     }
   },
   "Emulator": {
@@ -1440,6 +1450,10 @@
     "DoMajorCommission": {
       "name": "做主要委託 (1200油/1000油委託)",
       "help": "1200油委託現在已經過時，收益很低，建議關閉"
+    },
+    "RandomDelay": {
+      "name": "Commission.RandomDelay.name",
+      "help": "Commission.RandomDelay.help"
     }
   },
   "Tactical": {
