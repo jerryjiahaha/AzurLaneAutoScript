@@ -1,9 +1,11 @@
+import glob
 import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import zipfile
 from typing import Callable, Generic, TypeVar
 
@@ -218,12 +220,53 @@ class GitOverCdnClient:
         for lock_file in [
             './.git/index.lock',
             './.git/HEAD.lock',
-            './.git/refs/heads/master.lock',
-        ]:
+        ] + glob.glob('./.git/refs/heads/*.lock'):
             if os.path.exists(lock_file):
                 self.logger.info(f'Lock file {lock_file} exists, removing')
                 os.remove(lock_file)
-        self.git_command('reset', '--hard', f'{self.source}/{self.branch}')
+        # Detect current branch
+        current = self.git_command('rev-parse', '--abbrev-ref', 'HEAD').strip()
+        if current == 'master':
+            # One-time migration from master to a development branch
+            try:
+                self.git_command('rev-parse', '--verify', 'refs/heads/custom')
+            except subprocess.CalledProcessError:
+                self.git_command('checkout', '-b', 'custom')
+            else:
+                self.git_command('checkout', 'custom')
+        # Reset master to upstream
+        self.git_command('branch', '-f', 'master', f'{self.source}/master')
+        # Check if there are local commits to preserve
+        local_commits = int(self.git_command('rev-list', '--count', f'{self.source}/master..HEAD').strip())
+        if local_commits == 0:
+            # No local commits — fast-forward is safe
+            self.git_command('merge', '--ff-only', f'{self.source}/master')
+        else:
+            # Dry-run rebase in a temporary worktree
+            temp_dir = tempfile.mkdtemp(prefix='alas_rebase_check_')
+            try:
+                self.git_command('worktree', 'add', '--detach', temp_dir, 'HEAD')
+                result = subprocess.run(
+                    [self.git, 'rebase', f'{self.source}/master'],
+                    cwd=temp_dir, capture_output=True, text=True, timeout=300
+                )
+                if result.returncode != 0:
+                    # Abort the temp worktree rebase
+                    subprocess.run(
+                        [self.git, 'rebase', '--abort'],
+                        cwd=temp_dir, capture_output=True, timeout=60
+                    )
+                    self.logger.error('Rebase conflict detected in dry-run — manual resolution required')
+                    raise subprocess.CalledProcessError(
+                        result.returncode,
+                        [self.git, 'rebase', f'{self.source}/master']
+                    )
+            finally:
+                self.git_command('worktree', 'remove', temp_dir, '--force')
+                if os.path.exists(temp_dir):
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+            # Apply the verified rebase to the actual working tree
+            self.git_command('rebase', f'{self.source}/master')
 
     def get_status(self):
         """
