@@ -497,7 +497,6 @@ class AzurLaneAutoScript:
         while 1:
             # Sleep time window check
             if self.config.Scheduler_SleepEnable:
-                from datetime import datetime
                 from module.base.timer import future_time_range, time_range_active
                 sleep_range = future_time_range(self.config.Scheduler_SleepTime)
                 if time_range_active(sleep_range):
