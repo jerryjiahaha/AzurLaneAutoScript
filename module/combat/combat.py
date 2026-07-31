@@ -11,11 +11,24 @@ from module.combat.submarine import SubmarineCall
 from module.combat_ui.assets import *
 from module.handler.auto_search import AutoSearchHandler
 from module.logger import logger
+from module.ocr.models import OCR_MODEL
 from module.map.assets import MAP_OFFENSIVE
 from module.retire.retirement import Retirement
 from module.statistics.azurstats import DropImage
 from module.template.assets import TEMPLATE_COMBAT_LOADING
 from module.ui.assets import BACK_ARROW, EXERCISE_CHECK, MUNITIONS_CHECK
+
+# Pause-menu quit button text per server, used by _ocr_detect_quit() to find the
+# quit button via OCR instead of per-theme templates.
+# The current game shows "退出战斗" (CN/TW) / "戦闘中止" (JP) / "Give Up" (EN);
+# shorter variants are kept because OCR may only recognize part of the text,
+# and "撤退" covers older game versions.
+QUIT_TEXT_BY_SERVER = {
+    'cn': ['退出战斗', '退出', '撤退'],
+    'en': ['GIVEUP', 'GIVE UP', 'GIVE'],
+    'jp': ['戦闘中止', '中止'],
+    'tw': ['退出战斗', '退出', '撤退'],
+}
 
 
 class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatManual, AutoSearchHandler):
@@ -144,6 +157,10 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         timer = self.get_interval_timer(QUIT, interval=interval)
         if not timer.reached():
             return False
+        # OCR detection — works with any battle UI theme, no template extraction needed
+        if self._ocr_detect_quit():
+            timer.reset()
+            return True
         if QUIT.match_luma(self.device.image, offset=offset):
             self.device.click(QUIT)
             timer.reset()
@@ -201,6 +218,112 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
             self.device.click(QUIT_YoRHa)
             timer.reset()
             return True
+        return False
+
+    @staticmethod
+    def _ocr_text_lines(mask):
+        """
+        Group white text pixels into text line bounding boxes.
+
+        Pause-menu button text is white, and line_split() cannot be used here
+        because the translucent pause panel leaves no fully blank rows.
+        Instead, group bright pixels by rows, then by columns within each row band.
+
+        Args:
+            mask (np.ndarray): bool array, shape (height, width), True on text pixels.
+
+        Returns:
+            list[tuple]: [(x1, y1, x2, y2), ...], coordinates relative to the mask.
+        """
+        lines = []
+        # Split rows into bands, 3 blank rows end a band
+        row_hit = mask.any(axis=1)
+        bands = []
+        in_band = False
+        gap = 0
+        for y, hit in enumerate(row_hit):
+            if hit:
+                if not in_band:
+                    y1 = y
+                    in_band = True
+                gap = 0
+            elif in_band:
+                gap += 1
+                if gap > 2:
+                    bands.append((y1, y - 1))
+                    in_band = False
+        if in_band:
+            bands.append((y1, len(row_hit) - 1))
+
+        for y1, y2 in bands:
+            col_hit = mask[y1:y2 + 1].any(axis=0)
+            # Character gaps grow with font size; merge columns within ~1/6 of the
+            # text height so characters of one word stay in a single line
+            gap_limit = max(3, (y2 - y1) // 6)
+            in_col = False
+            gap = 0
+            for x, hit in enumerate(col_hit):
+                if hit:
+                    if not in_col:
+                        x1 = x
+                        in_col = True
+                    gap = 0
+                elif in_col:
+                    gap += 1
+                    if gap > gap_limit:
+                        x2 = x - 1
+                        if x2 - x1 >= 5 and y2 - y1 >= 8:
+                            lines.append((x1, y1, x2, y2))
+                        in_col = False
+            if in_col:
+                x2 = len(col_hit) - 1
+                if x2 - x1 >= 5 and y2 - y1 >= 8:
+                    lines.append((x1, y1, x2, y2))
+        return lines
+
+    def _ocr_detect_quit(self):
+        """
+        OCR-find and click the quit button in the pause menu.
+        Returns True if quit text was found and clicked.
+
+        This handles the pause-menu quit button ("退出战斗"/"戦闘中止"/"Give Up")
+        which varies by battle UI theme. The confirmation popup after this
+        (QUIT_RECONFIRM) is universal and handled separately by
+        handle_combat_quit_reconfirm().
+        """
+        import module.config.server as server
+        from module.base.utils import crop
+
+        area = QUIT_OCR_AREA.area  # (x1, y1, x2, y2)
+        image = crop(self.device.image, area)
+        # Quit button text is white, on colored buttons over a dimmed battle screen.
+        # min(R, G, B) > 200 selects white text regardless of image channel order,
+        # which differs between screenshot methods.
+        mask = image.min(axis=2) > 200
+        lines = self._ocr_text_lines(mask)
+        if not lines:
+            return False
+
+        targets = QUIT_TEXT_BY_SERVER.get(server.server, QUIT_TEXT_BY_SERVER['cn'])
+        # azur_lane is alphanumeric-only (game UI fonts); cn/jp/tw quit text is CJK,
+        # so the general cnocr model is required
+        lang = 'azur_lane' if server.server == 'en' else 'cnocr'
+        ocr_model = OCR_MODEL.__getattribute__(lang)
+
+        for x1, y1, x2, y2 in lines:
+            line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
+            line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
+            text = ocr_model.ocr_for_single_line(line_image)
+            if not text:
+                continue
+            text_str = ''.join(text).replace(' ', '').upper()
+            if any(target in text_str for target in targets):
+                cx = area[0] + (x1 + x2) // 2
+                cy = area[1] + (y1 + y2) // 2
+                logger.info(f'OCR detected quit text "{text_str}" at ({cx}, {cy})')
+                self.device.click((cx, cy))
+                return True
+
         return False
 
     def handle_combat_quit_reconfirm(self, interval=2):

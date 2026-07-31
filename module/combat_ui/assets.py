@@ -40,3 +40,12 @@ QUIT_Pharaoh = Button(area={'cn': (400, 507, 477, 525), 'en': (400, 507, 477, 52
 QUIT_Seaside = Button(area={'cn': (398, 509, 476, 528), 'en': (398, 509, 476, 528), 'jp': (398, 509, 476, 528), 'tw': (398, 509, 476, 528)}, color={'cn': (247, 208, 188), 'en': (247, 208, 188), 'jp': (247, 208, 188), 'tw': (247, 208, 188)}, button={'cn': (398, 509, 476, 528), 'en': (398, 509, 476, 528), 'jp': (398, 509, 476, 528), 'tw': (398, 509, 476, 528)}, file={'cn': './assets/cn/combat_ui/QUIT_Seaside.png', 'en': './assets/cn/combat_ui/QUIT_Seaside.png', 'jp': './assets/cn/combat_ui/QUIT_Seaside.png', 'tw': './assets/cn/combat_ui/QUIT_Seaside.png'})
 QUIT_SpringInn = Button(area={'cn': (396, 559, 478, 584), 'en': (396, 559, 478, 584), 'jp': (396, 559, 478, 584), 'tw': (396, 559, 478, 584)}, color={'cn': (145, 88, 80), 'en': (145, 88, 80), 'jp': (145, 88, 80), 'tw': (145, 88, 80)}, button={'cn': (396, 559, 478, 584), 'en': (396, 559, 478, 584), 'jp': (396, 559, 478, 584), 'tw': (396, 559, 478, 584)}, file={'cn': './assets/cn/combat_ui/QUIT_SpringInn.png', 'en': './assets/cn/combat_ui/QUIT_SpringInn.png', 'jp': './assets/cn/combat_ui/QUIT_SpringInn.png', 'tw': './assets/cn/combat_ui/QUIT_SpringInn.png'})
 QUIT_YoRHa = Button(area={'cn': (452, 556, 535, 576), 'en': (452, 556, 535, 576), 'jp': (452, 557, 534, 576), 'tw': (452, 556, 535, 576)}, color={'cn': (172, 170, 163), 'en': (172, 170, 163), 'jp': (148, 145, 136), 'tw': (172, 170, 163)}, button={'cn': (452, 556, 535, 576), 'en': (452, 556, 535, 576), 'jp': (452, 557, 534, 576), 'tw': (452, 556, 535, 576)}, file={'cn': './assets/cn/combat_ui/QUIT_YoRHa.png', 'en': './assets/cn/combat_ui/QUIT_YoRHa.png', 'jp': './assets/jp/combat_ui/QUIT_YoRHa.png', 'tw': './assets/cn/combat_ui/QUIT_YoRHa.png'})
+
+# OCR-based QUIT button search area — union of all known QUIT button areas across themes,
+# plus 20px margin on each side. Used by handle_combat_quit() to locate the pause-menu
+# quit button ("撤退"/"戦闘中止"/"Give Up") via OCR, so new battle UI themes work
+# without extracting new templates.
+QUIT_OCR_AREA = Button(
+    area={'cn': (370, 470, 610, 600), 'en': (380, 480, 580, 555), 'jp': (370, 470, 625, 600), 'tw': (370, 470, 625, 600)},
+    color={}, button={}
+)
