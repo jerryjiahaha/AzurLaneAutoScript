@@ -496,9 +496,11 @@ class AzurLaneAutoScript:
         """
         while 1:
             # Sleep time window check
-            if self.config.Scheduler_SleepEnable:
+            sleep_enable = self.config.data.get('General', {}).get('Scheduler', {}).get('SleepEnable', False)
+            if sleep_enable:
                 from module.base.timer import future_time_range, time_range_active
-                sleep_range = future_time_range(self.config.Scheduler_SleepTime)
+                sleep_time = self.config.data.get('General', {}).get('Scheduler', {}).get('SleepTime', '02:00-08:00')
+                sleep_range = future_time_range(sleep_time)
                 if time_range_active(sleep_range):
                     # Calculate time until sleep window ends
                     now = datetime.now()
