@@ -341,16 +341,6 @@
     "ServerUpdate": {
       "name": "服务器刷新时间",
       "help": "一些任务运行成功后，将推迟下一次运行至服务器刷新时间\n自动换算时区，一般不需要修改"
-    },
-    "SleepEnable": {
-      "name": "启用休眠",
-      "help": "启用每日休眠时间窗口，在此期间不执行任何任务",
-      "True": "True",
-      "False": "False"
-    },
-    "SleepTime": {
-      "name": "休眠时间",
-      "help": "每日休眠时间范围，格式为 'HH:MM-HH:MM'，例如 '02:00-08:00'。支持跨天范围，如 '23:00-06:00'。"
     }
   },
   "Emulator": {
@@ -549,6 +539,14 @@
     "ScreenshotLength": {
       "name": "出错时，保留最后 X 张截图",
       "help": ""
+    },
+    "AutoRestart": {
+      "name": "自动重启",
+      "help": "发生关键错误时，先推送通知，等待 AutoRestartDelay 秒后重启游戏和调度器，而不是直接退出。连续 3 次自动重启失败后放弃。"
+    },
+    "AutoRestartDelay": {
+      "name": "自动重启延迟",
+      "help": "关键错误发生后，等待多少秒再自动重启游戏和调度器。"
     }
   },
   "Optimization": {
@@ -574,6 +572,22 @@
       "stay_there": "停在原处",
       "goto_main": "前往主界面",
       "close_game": "关闭游戏"
+    }
+  },
+  "Sleep": {
+    "_info": {
+      "name": "休眠",
+      "help": ""
+    },
+    "SleepEnable": {
+      "name": "启用休眠",
+      "help": "启用每日休眠时间窗口，在此期间不执行任何任务",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "休眠时间",
+      "help": "每日休眠时间范围，格式为 'HH:MM-HH:MM'，例如 '02:00-08:00'。支持跨天范围，如 '23:00-06:00'。"
     }
   },
   "DropRecord": {

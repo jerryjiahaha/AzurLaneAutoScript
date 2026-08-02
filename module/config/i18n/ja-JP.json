@@ -341,16 +341,6 @@
     "ServerUpdate": {
       "name": "Scheduler.ServerUpdate.name",
       "help": "Scheduler.ServerUpdate.help"
-    },
-    "SleepEnable": {
-      "name": "Scheduler.SleepEnable.name",
-      "help": "Scheduler.SleepEnable.help",
-      "True": "True",
-      "False": "False"
-    },
-    "SleepTime": {
-      "name": "Scheduler.SleepTime.name",
-      "help": "Scheduler.SleepTime.help"
     }
   },
   "Emulator": {
@@ -549,6 +539,14 @@
     "ScreenshotLength": {
       "name": "Error.ScreenshotLength.name",
       "help": "Error.ScreenshotLength.help"
+    },
+    "AutoRestart": {
+      "name": "Error.AutoRestart.name",
+      "help": "Error.AutoRestart.help"
+    },
+    "AutoRestartDelay": {
+      "name": "Error.AutoRestartDelay.name",
+      "help": "Error.AutoRestartDelay.help"
     }
   },
   "Optimization": {
@@ -574,6 +572,22 @@
       "stay_there": "stay_there",
       "goto_main": "goto_main",
       "close_game": "close_game"
+    }
+  },
+  "Sleep": {
+    "_info": {
+      "name": "Sleep._info.name",
+      "help": "Sleep._info.help"
+    },
+    "SleepEnable": {
+      "name": "Sleep.SleepEnable.name",
+      "help": "Sleep.SleepEnable.help",
+      "True": "True",
+      "False": "False"
+    },
+    "SleepTime": {
+      "name": "Sleep.SleepTime.name",
+      "help": "Sleep.SleepTime.help"
     }
   },
   "DropRecord": {
