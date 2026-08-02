@@ -21,6 +21,28 @@ from module.exception import RequestHumanTakeover, ScriptError
 from module.logger import logger
 
 
+def normalize_screen(image):
+    """Downscale any uniform 16:9 frame to the 1280x720 working space.
+
+    Returns:
+        (np.ndarray, tuple[int, int]): (normalized image, native size of the
+        original frame as captured, pre-rotation). Portrait frames are
+        downscaled to (720, 1280); the existing orientation handling in
+        _handle_orientated_image() rotates them to (1280, 720) afterwards.
+    """
+    width, height = image_size(image)
+    native = (width, height)
+    if (width, height) == (1280, 720):
+        return image, native
+    long_side, short_side = max(width, height), min(width, height)
+    if long_side < 1280 or abs(long_side / short_side - 16 / 9) > 0.01:
+        # Not a uniform 16:9 frame; leave untouched so check_screen_size()
+        # keeps rejecting it with the existing RequestHumanTakeover path.
+        return image, native
+    target = (1280, 720) if width > height else (720, 1280)
+    return cv2.resize(image, target, interpolation=cv2.INTER_LANCZOS4), native
+
+
 class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
     _screen_size_checked = False
     _screen_black_checked = False
@@ -63,6 +85,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
                 method = self.config.Emulator_ScreenshotMethod
             method = self.screenshot_methods.get(method, self.screenshot_adb)
             self.image = method()
+            self.image, self._screen_size = normalize_screen(self.image)
 
             if self.config.Emulator_ScreenshotDedithering:
                 # This will take 40-60ms
@@ -82,6 +105,21 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
     @property
     def has_cached_image(self):
         return hasattr(self, 'image') and self.image is not None
+
+    @property
+    def screen_size(self):
+        """Native size of the latest captured frame, in landscape orientation.
+
+        Returns:
+            tuple[int, int]: (width, height) of the device screen in native
+            pixels, e.g. (1920, 1080). Falls back to (1280, 720) when no
+            screenshot has been captured yet.
+        """
+        width, height = getattr(self, '_screen_size', (1280, 720))
+        if height > width:
+            # Recorded frame was portrait; report the landscape orientation
+            return height, width
+        return width, height
 
     def _handle_orientated_image(self, image):
         """
@@ -204,7 +242,8 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
 
     def check_screen_size(self):
         """
-        Screen size must be 1280x720.
+        Screen size must be 1280x720, or a uniform 16:9 resolution >= 1280x720
+        (which normalize_screen() downscales to 1280x720 before this check).
         Take a screenshot before call.
         """
         if self._screen_size_checked:
@@ -237,7 +276,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
                 return True
             else:
                 logger.critical(f'Resolution not supported: {width}x{height}')
-                logger.critical('Please set emulator resolution to 1280x720')
+                logger.critical('Please set emulator resolution to 1280x720 or a 16:9 resolution >= 1280x720')
                 raise RequestHumanTakeover
 
     def check_screen_black(self):

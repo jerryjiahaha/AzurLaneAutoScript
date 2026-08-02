@@ -15,6 +15,21 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
         # Will be overridden in Device
         pass
 
+    def _native_coord(self, x, y):
+        """Upscale 720p-space coords to native device pixels.
+
+        minitouch/MaaTouch self-scale from their server banner (max_x/max_y),
+        so they must receive 720p coords untouched. All other control methods
+        need absolute native pixels.
+
+        Returns:
+            tuple[int, int]: (x, y) in native device pixels.
+        """
+        if self.config.Emulator_ControlMethod in ('minitouch', 'MaaTouch'):
+            return int(x), int(y)
+        width, height = self.screen_size  # landscape native size, from normalize_screen()
+        return int(x * width / 1280), int(y * height / 720)
+
     @cached_property
     def click_methods(self):
         return {
@@ -37,6 +52,7 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
+        x, y = self._native_coord(x, y)
         logger.info(
             'Click %s @ %s' % (point2str(x, y), button)
         )
@@ -67,6 +83,7 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
         self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
+        x, y = self._native_coord(x, y)
         duration = ensure_time(duration)
         logger.info(
             'Click %s @ %s, %s' % (point2str(x, y), button, duration)
@@ -105,6 +122,10 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
                 # uiautomator2 should >= 6px, minitouch should >= 5px
                 logger.info('Swipe distance < 10px, dropped')
                 return
+
+        # Distance check stays in 720p space; scale to native pixels afterwards
+        p1 = self._native_coord(*p1)
+        p2 = self._native_coord(*p2)
 
         if method == 'minitouch':
             self.swipe_minitouch(p1, p2)
@@ -151,6 +172,8 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
              swipe_duration=0.25, shake_duration=0.1, hold_duration=0.0, name='DRAG'):
         self.handle_control_check(name)
         p1, p2 = ensure_int(p1, p2)
+        p1 = self._native_coord(*p1)
+        p2 = self._native_coord(*p2)
         logger.info(
             'Drag %s -> %s' % (point2str(*p1), point2str(*p2))
         )
@@ -171,7 +194,8 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             logger.warning(f'Control method {method} does not support drag well, '
                            f'falling back to ADB swipe may cause unexpected behaviour')
             self.swipe_adb(p1, p2, duration=ensure_time(swipe_duration * 2))
-            hold_duration = ensure_time(hold_duration)
-            if hold_duration > 0:
-                self.sleep(hold_duration)
-            self.click(Button(area=(), color=(), button=area_offset(point_random, p2), name=name), False)
+            # p1/p2 are already native pixels here; click the end point directly,
+            # without the _native_coord() scaling click() would apply a second time.
+            x, y = random_rectangle_point(area_offset(point_random, p2))
+            x, y = ensure_int(x, y)
+            self.click_adb(x, y)
