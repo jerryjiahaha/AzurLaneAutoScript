@@ -311,6 +311,11 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         for x1, y1, x2, y2 in lines:
             line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
             line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
+            # cnocr resizes to a fixed height of 32; a slice narrower than 1/4 of
+            # its height collapses to a sub-8px width and crashes mxnet's pooling
+            # op (kernel size 2 exceeds input). The quit text is always wider.
+            if (x2 - x1 + 1) * 32 < 8 * (y2 - y1 + 1):
+                continue
             text = ocr_model.ocr_for_single_line(line_image)
             if not text:
                 continue
