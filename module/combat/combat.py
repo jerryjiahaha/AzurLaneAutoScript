@@ -1,4 +1,5 @@
 import numpy as np
+import cv2
 
 from module.base.timer import Timer
 from module.base.utils import color_similar, get_color
@@ -26,7 +27,11 @@ from module.ui.assets import BACK_ARROW, EXERCISE_CHECK, MUNITIONS_CHECK
 QUIT_TEXT_BY_SERVER = {
     'cn': ['退出战斗', '退出', '撤退'],
     'en': ['GIVEUP', 'GIVE UP', 'GIVE'],
-    'jp': ['戦闘中止', '中止'],
+    # Single characters are kept because cnocr sometimes misreads 止 as ‖/二
+    # at 720p (live exercise captures), which would miss the whole word match
+    # and leave the retreat un-clicked. The quit area only contains the pause
+    # menu buttons, so 戦/中/止 appearing there is the quit button.
+    'jp': ['戦闘中止', '中止', '戦', '中', '止'],
     'tw': ['退出战斗', '退出', '撤退'],
 }
 
@@ -220,67 +225,6 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
             return True
         return False
 
-    @staticmethod
-    def _ocr_text_lines(mask):
-        """
-        Group white text pixels into text line bounding boxes.
-
-        Pause-menu button text is white, and line_split() cannot be used here
-        because the translucent pause panel leaves no fully blank rows.
-        Instead, group bright pixels by rows, then by columns within each row band.
-
-        Args:
-            mask (np.ndarray): bool array, shape (height, width), True on text pixels.
-
-        Returns:
-            list[tuple]: [(x1, y1, x2, y2), ...], coordinates relative to the mask.
-        """
-        lines = []
-        # Split rows into bands, 3 blank rows end a band
-        row_hit = mask.any(axis=1)
-        bands = []
-        in_band = False
-        gap = 0
-        for y, hit in enumerate(row_hit):
-            if hit:
-                if not in_band:
-                    y1 = y
-                    in_band = True
-                gap = 0
-            elif in_band:
-                gap += 1
-                if gap > 2:
-                    bands.append((y1, y - 1))
-                    in_band = False
-        if in_band:
-            bands.append((y1, len(row_hit) - 1))
-
-        for y1, y2 in bands:
-            col_hit = mask[y1:y2 + 1].any(axis=0)
-            # Character gaps grow with font size; merge columns within ~1/6 of the
-            # text height so characters of one word stay in a single line
-            gap_limit = max(3, (y2 - y1) // 6)
-            in_col = False
-            gap = 0
-            for x, hit in enumerate(col_hit):
-                if hit:
-                    if not in_col:
-                        x1 = x
-                        in_col = True
-                    gap = 0
-                elif in_col:
-                    gap += 1
-                    if gap > gap_limit:
-                        x2 = x - 1
-                        if x2 - x1 >= 5 and y2 - y1 >= 8:
-                            lines.append((x1, y1, x2, y2))
-                        in_col = False
-            if in_col:
-                x2 = len(col_hit) - 1
-                if x2 - x1 >= 5 and y2 - y1 >= 8:
-                    lines.append((x1, y1, x2, y2))
-        return lines
-
     def _ocr_detect_quit(self):
         """
         OCR-find and click the quit button in the pause menu.
@@ -293,35 +237,47 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         """
         import module.config.server as server
         from module.base.utils import crop
+        from module.base.button import Button
+        from module.ocr.models import OCR_MODEL
+        from module.ocr.themed import crop_native_working_area, ocr_candidates_from_mask, white_text_masks
 
         area = QUIT_OCR_AREA.area  # (x1, y1, x2, y2)
-        image = crop(self.device.image, area)
+        native_crop = crop_native_working_area(self.device, area)
+        if native_crop is None:
+            image = crop(self.device.image, area)
+            sx, sy = 1.0, 1.0
+        else:
+            image, sx, sy = native_crop
         # Quit button text is white, on colored buttons over a dimmed battle screen.
         # min(R, G, B) > 200 selects white text regardless of image channel order,
-        # which differs between screenshot methods.
-        mask = image.min(axis=2) > 200
-        lines = self._ocr_text_lines(mask)
-        if not lines:
-            return False
-
+        # which differs between screenshot methods. 200 misses the anti-aliased
+        # stroke cores of text downscaled to the 720p working space (measured on the
+        # stuck capture: text pixels span 100-255, the cores at 150-200), leaving
+        # unreadable per-character fragments, so the 720p working space needs the
+        # lower 150 bound.
         targets = QUIT_TEXT_BY_SERVER.get(server.server, QUIT_TEXT_BY_SERVER['cn'])
         # azur_lane is alphanumeric-only (game UI fonts); cn/jp/tw quit text is CJK,
         # so the general cnocr model is required
         lang = 'azur_lane' if server.server == 'en' else 'cnocr'
         ocr_model = OCR_MODEL.__getattribute__(lang)
 
-        for x1, y1, x2, y2 in lines:
-            line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
-            line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
-            text = ocr_model.ocr_for_single_line(line_image)
-            if not text:
-                continue
-            text_str = ''.join(text).replace(' ', '').upper()
-            if any(target in text_str for target in targets):
-                cx = area[0] + (x1 + x2) // 2
-                cy = area[1] + (y1 + y2) // 2
+        # 720p 按钮文字 ~24px 高，cnocr 原生尺寸读取不可靠（乱码），3× 放大后稳定，
+        # 与 handle_popup_confirm_ocr() 一致。
+        for mask in white_text_masks(image):
+            matches = ocr_candidates_from_mask(mask, ocr_model, targets, scale=3)
+            for text_str, (x1, y1, x2, y2) in matches:
+                cx = area[0] + round((x1 + x2) / 2 / sx)
+                cy = area[1] + round((y1 + y2) / 2 / sy)
+                bx1 = area[0] + round(x1 / sx)
+                by1 = area[1] + round(y1 / sy)
+                bx2 = area[0] + round(x2 / sx)
+                by2 = area[1] + round(y2 / sy)
                 logger.info(f'OCR detected quit text "{text_str}" at ({cx}, {cy})')
-                self.device.click((cx, cy))
+                # device.click() requires a Button (random_rectangle_point(button.button));
+                # a raw (cx, cy) tuple raises AttributeError, so click the text box as a
+                # Button. file=None skips resource loading.
+                self.device.click(Button(area=(bx1, by1, bx2, by2), color=(),
+                                         button=(bx1, by1, bx2, by2), name='QUIT_OCR_AREA'))
                 return True
 
         return False
@@ -331,6 +287,12 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         # so multiple retries can be made during the interval of QUIT
         if self.appear_then_click(QUIT_RECONFIRM, offset=(20, 20), interval=interval):
             # reset QUIT timer to avoid duplicate QUIT clicks canceling QUIT_RECONFIRM
+            self.interval_reset(QUIT)
+            return True
+        # Themed retreat-confirm popup (本当に撤退しますか + blue 確定 button): the
+        # QUIT_RECONFIRM template does not match it (live screen: sim 0.446), so
+        # OCR-find the confirm button like handle_popup_confirm does.
+        if self.handle_popup_confirm_ocr('QUIT_RECONFIRM'):
             self.interval_reset(QUIT)
             return True
         return False
