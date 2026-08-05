@@ -419,14 +419,18 @@ class RewardTacticalClass(Dock):
         book_empty = False
         # tactical cards can't be loaded that fast, confirm if it's empty.
         empty_confirm = Timer(0.6, count=2).start()
+        # JP class-start wizard state: A(book select) -> B(skill select) -> C(final confirm)
+        self._jp_wizard_tries = 0
+        self._jp_wizard_done = False
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
                 self.device.screenshot()
 
-            # End
-            if received and self.appear(REWARD_CHECK, offset=(20, 20)):
+            # End. On JP the white-theme reward page doesn't match REWARD_CHECK, so
+            # break once received once the class-start wizard has completed.
+            if received and (self.appear(REWARD_CHECK, offset=(20, 20)) or self.config.SERVER == 'jp'):
                 break
 
             # Learn new skills
@@ -468,6 +472,57 @@ class RewardTacticalClass(Dock):
                 empty_confirm.reset()
 
             # Popups
+            # JP client's class-start wizard: books-choose -> book-select popup (green 学習開始)
+            # -> skill-confirm screen (select a not-full-level skill, blue 学習開始)
+            # -> final confirm popup (blue 確定). The popup opens ~0.4-0.7s after
+            # TACTICAL_CLASS_START and the confirm button renders with slight variance
+            # (sim 0.65-0.91), so the A-check uses a lower similarity.
+            if self.config.SERVER == 'jp':
+                if self.appear_then_click(TACTICAL_CLASS_CONFIRM, offset=(20, 20), interval=2, similarity=0.65):
+                    self._jp_wizard_tries += 1
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    self.interval_clear([POPUP_CONFIRM, POPUP_CANCEL, GET_MISSION])
+                    continue
+                # B: skill-confirm screen. Force-select the first not-full-level skill
+                # (white-theme selection indicator is unreliable), then click 学習開始.
+                if self.appear(TACTICAL_SKILL_START, offset=(20, 20), interval=2):
+                    skill = self.find_not_full_level_skill(skip_first_screenshot=True)
+                    if skill is not None:
+                        self.device.click(skill)
+                        self.device.sleep((0.3, 0.5))
+                    self.device.click(TACTICAL_SKILL_START)
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    continue
+                # C: final class-start confirm popup (blue 確定) — the class starts after this
+                if self.appear_then_click(TACTICAL_START_CONFIRM, offset=(20, 20), interval=2):
+                    self._jp_wizard_done = True
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    continue
+                # Post-wizard: the white-theme page after a class start doesn't match
+                # TACTICAL_CHECK/REWARD_CHECK. Read the finish time and leave via BACK_ARROW.
+                if self._jp_wizard_done and self.appear(BACK_ARROW, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_CLASS_CONFIRM, offset=(20, 20), similarity=0.65) \
+                        and not self.appear(TACTICAL_SKILL_START, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_START_CONFIRM, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_CLASS_START, offset=(20, 20)):
+                    self._jp_wizard_done = False
+                    self._jp_wizard_tries = 0
+                    if self._tactical_get_finish():
+                        self.device.click(BACK_ARROW)
+                        received = True
+                        continue
+                    # Class did not start (e.g. all skills maxed): finish without a delay
+                    self.device.click(BACK_ARROW)
+                    received = True
+                    continue
+                # The wizard bounced too many times without starting a class: cancel it
+                if self._jp_wizard_tries >= 3 and self.appear(TACTICAL_CLASS_START_CANCEL, offset=(20, 20)):
+                    logger.info('Cancel tactical class start (wizard bounced too many times)')
+                    self.device.click(TACTICAL_CLASS_START_CANCEL)
+                    self._jp_wizard_tries = 0
+                    received = True
+                    book_empty = True
+                    continue
             if self.appear_then_click(REWARD_2, offset=(20, 20), interval=3):
                 self.interval_reset(REWARD_2_WHITE)
                 continue
@@ -554,8 +609,16 @@ class RewardTacticalClass(Dock):
                 self.interval_reset([TACTICAL_CHECK, BOOK_EMPTY_POPUP])
                 self.interval_clear(ADD_NEW_STUDENT)
                 continue
-            # No books
-            if self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3):
+            # No books. On JP, BOOK_EMPTY_POPUP's red-band template also matches a
+            # permanent decoration on the books-choose screen (sim ~0.995), which
+            # drove a click loop. Only treat it as the real dialog when the
+            # class-start confirm dialog is actually up (green button visible).
+            if self.config.SERVER == 'jp':
+                book_empty_appear = self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3) \
+                    and self.appear(TACTICAL_CLASS_CONFIRM, offset=(20, 20))
+            else:
+                book_empty_appear = self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3)
+            if book_empty_appear:
                 self.device.click(BOOK_EMPTY_POPUP)
                 study_finished = True
                 received = True
