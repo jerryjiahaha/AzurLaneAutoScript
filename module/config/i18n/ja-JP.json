@@ -341,16 +341,6 @@
     "ServerUpdate": {
       "name": "Scheduler.ServerUpdate.name",
       "help": "Scheduler.ServerUpdate.help"
-    },
-    "SleepEnable": {
-      "name": "Scheduler.SleepEnable.name",
-      "help": "Scheduler.SleepEnable.help",
-      "True": "True",
-      "False": "False"
-    },
-    "SleepTime": {
-      "name": "Scheduler.SleepTime.name",
-      "help": "Scheduler.SleepTime.help"
     }
   },
   "Emulator": {
