@@ -50,7 +50,8 @@ class Scroll:
         image = main.image_crop(self.area, copy=False)
         image = color_similarity_2d(image, color=self.color)
         mask = np.max(image, axis=1 if self.is_vertical else 0) > self.color_threshold
-        self.length = np.sum(mask)
+        rows = np.where(mask)[0]
+        self.length = int(rows[-1] - rows[0] + 1) if len(rows) else 0
         return mask
 
     def cal_position(self, main):
@@ -62,7 +63,8 @@ class Scroll:
             float: 0 to 1.
         """
         mask = self.match_color(main)
-        middle = np.mean(np.where(mask)[0])
+        rows = np.where(mask)[0]
+        middle = (rows[0] + rows[-1]) / 2 if len(rows) else np.nan
 
         position = (middle - self.length / 2) / (self.total - self.length)
         position = position if position > 0 else 0.0

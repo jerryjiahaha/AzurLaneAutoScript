@@ -181,8 +181,14 @@ class FastForwardHandler(AutoSearchHandler):
     def handle_fast_forward(self):
         if not self.map_has_clear_mode:
             self.map_is_clear_mode = False
-            self.map_is_auto_search = False
             self.map_is_2x_book = False
+            # Hard maps have no clear mode (周回/FAST_FORWARD) but the game can
+            # still auto-search them. Availability is verified in
+            # handle_auto_search() via the AUTO_SEARCH toggle presence.
+            if self.config.MAP_CLEAR_ALL_THIS_TIME:
+                self.map_is_auto_search = False
+            else:
+                self.map_is_auto_search = self.config.Campaign_UseAutoSearch
             return False
 
         if self.config.Campaign_UseClearMode:
@@ -207,8 +213,11 @@ class FastForwardHandler(AutoSearchHandler):
             # When disable fast forward, MAP_HAS_AMBUSH depends on map settings.
             # self.config.MAP_HAS_AMBUSH = True
             self.map_is_clear_mode = False
-            self.map_is_auto_search = False
             self.map_is_2x_book = False
+            if self.config.MAP_CLEAR_ALL_THIS_TIME:
+                self.map_is_auto_search = False
+            else:
+                self.map_is_auto_search = self.config.Campaign_UseAutoSearch
             pass
 
         state = 'on' if self.config.Campaign_UseClearMode else 'off'
