@@ -376,27 +376,51 @@ class MapOperation(MysteryHandler, FleetPreparation, Retirement, FastForwardHand
         Withdraw campaign.
         """
         logger.hr('Map withdraw')
+        restart_timer = Timer(30).start()
+        restarted = False
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
                 self.device.screenshot()
 
+            handled = False
             if self.handle_popup_confirm('WITHDRAW'):
-                continue
+                handled = True
+            # JP client's retreat confirm dialog has its own confirm button that
+            # the generic popup assets don't cover. jp gate: other clients'
+            # retreat dialogs are handled by handle_popup_confirm upstream.
+            if self.config.SERVER == 'jp' and self.appear_then_click(WITHDRAW_CONFIRM, offset=(20, 20), interval=2):
+                handled = True
             if self.appear_then_click(WITHDRAW, interval=5):
-                continue
+                handled = True
             if self.handle_auto_search_exit():
-                continue
+                handled = True
             # Accidental clicks
             if self.appear(DAILY_CHECK, offset=(20, 20), interval=3):
                 logger.info(f'{DAILY_CHECK} -> {BACK_ARROW}')
                 self.device.click(BACK_ARROW)
-                continue
+                handled = True
+            if handled:
+                restart_timer.reset()
 
             # End
             if self.handle_in_stage():
                 raise CampaignEnd('Withdraw')
+
+            if restart_timer.reached():
+                if restarted:
+                    logger.critical('Withdraw still stuck after restart, giving up')
+                    raise CampaignEnd('Withdraw')
+                # Game stuck on an unrecognized dialog (e.g. the current JP
+                # client's retreat confirm). Restart instead of hitting the
+                # 60s stuck watchdog and leaving the map occupied, which
+                # cascades into every following run.
+                logger.critical('Withdraw stuck for 30s, restarting game client')
+                self.device.app_stop()
+                self.device.app_start()
+                restarted = True
+                restart_timer.reset()
 
     def handle_map_cat_attack(self):
         """
