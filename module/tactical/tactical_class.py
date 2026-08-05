@@ -419,14 +419,22 @@ class RewardTacticalClass(Dock):
         book_empty = False
         # tactical cards can't be loaded that fast, confirm if it's empty.
         empty_confirm = Timer(0.6, count=2).start()
+        # JP class-start wizard state: A(book select) -> B(skill select) -> C(final confirm)
+        self._jp_wizard_tries = 0
+        self._jp_wizard_done = False
+        # Skill-select fallback: advance through trainable skills when the wizard
+        # bounces (e.g. the first candidate is at the ship's level cap).
+        self._jp_skill_index = 0
+        self._jp_skill_seen = False
         while 1:
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
                 self.device.screenshot()
 
-            # End
-            if received and self.appear(REWARD_CHECK, offset=(20, 20)):
+            # End. On JP the white-theme reward page doesn't match REWARD_CHECK, so
+            # break once received once the class-start wizard has completed.
+            if received and (self.appear(REWARD_CHECK, offset=(20, 20)) or self.config.SERVER == 'jp'):
                 break
 
             # Learn new skills
@@ -468,6 +476,93 @@ class RewardTacticalClass(Dock):
                 empty_confirm.reset()
 
             # Popups
+            # JP client's class-start wizard: books-choose -> book-select popup (green 学習開始)
+            # -> skill-confirm screen (select a not-full-level skill, blue 学習開始)
+            # -> final confirm popup (blue 確定). The popup opens ~0.4-0.7s after
+            # TACTICAL_CLASS_START and the confirm button renders with slight variance
+            # (sim 0.65-0.91), so the A-check uses a lower similarity.
+            if self.config.SERVER == 'jp':
+                if self.appear_then_click(TACTICAL_CLASS_CONFIRM, offset=(20, 20), interval=2, similarity=0.65):
+                    self._jp_wizard_tries += 1
+                    if self._jp_skill_seen:
+                        # Bounced back after a skill-select: the previous skill
+                        # was rejected (selection toggle / ship level cap). Try
+                        # the next trainable skill on the next pass.
+                        self._jp_skill_index += 1
+                        self._jp_skill_seen = False
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    self.interval_clear([POPUP_CONFIRM, POPUP_CANCEL, GET_MISSION])
+                    continue
+                # B: skill-confirm screen. Force-select the first not-full-level skill
+                # (white-theme selection indicator is unreliable), then click 学習開始.
+                if self.appear(TACTICAL_SKILL_START, offset=(20, 20), interval=2):
+                    self._jp_skill_seen = True
+                    skills = self.find_not_full_level_skills(skip_first_screenshot=True)
+                    if self._jp_skill_index < len(skills):
+                        skill = skills[self._jp_skill_index]
+                        # Force-select. The white-theme selection indicator is
+                        # unreliable, so do not gate on check_skill_selected;
+                        # the bounce-driven index advance (A branch) already
+                        # ensures a different skill is tried on each pass, which
+                        # avoids re-clicking (and toggling) the same one.
+                        self.device.click(skill)
+                        self.device.sleep((0.3, 0.5))
+                        self.device.click(TACTICAL_SKILL_START)
+                    else:
+                        # No trainable skill (all maxed) or every candidate was
+                        # rejected (ship level cap): stop adding students and
+                        # leave the skill-select. Mirror the legacy SKILL_CONFIRM
+                        # path (study_finished + BACK_ARROW) instead of routing
+                        # through the cancel guard, whose book_empty flag would
+                        # delay the whole task to tomorrow.
+                        logger.info('No trainable skill, stop adding students')
+                        study_finished = True
+                        self.device.click(BACK_ARROW)
+                        self._jp_skill_index = 0
+                        self._jp_skill_seen = False
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    continue
+                # C: final class-start confirm popup (blue 確定) — the class starts after this
+                if self.appear_then_click(TACTICAL_START_CONFIRM, offset=(20, 20), interval=2):
+                    self._jp_wizard_done = True
+                    self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
+                    continue
+                # Post-wizard: the white-theme page after a class start doesn't match
+                # TACTICAL_CHECK/REWARD_CHECK. Read the finish time and leave via BACK_ARROW.
+                if self._jp_wizard_done and self.appear(BACK_ARROW, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_CLASS_CONFIRM, offset=(20, 20), similarity=0.65) \
+                        and not self.appear(TACTICAL_SKILL_START, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_START_CONFIRM, offset=(20, 20)) \
+                        and not self.appear(TACTICAL_CLASS_START, offset=(20, 20)):
+                    self._jp_wizard_done = False
+                    self._jp_wizard_tries = 0
+                    self._jp_skill_index = 0
+                    self._jp_skill_seen = False
+                    if self._tactical_get_finish():
+                        self.device.click(BACK_ARROW)
+                        received = True
+                        continue
+                    # Class did not start (e.g. all skills maxed): finish without a delay
+                    self.device.click(BACK_ARROW)
+                    received = True
+                    continue
+                # The wizard bounced too many times without starting a class: cancel it
+                if self._jp_wizard_tries >= 3 and self.appear(TACTICAL_CLASS_START_CANCEL, offset=(20, 20)):
+                    logger.info('Cancel tactical class start (wizard bounced too many times)')
+                    self.device.click(TACTICAL_CLASS_START_CANCEL)
+                    self._jp_wizard_tries = 0
+                    self._jp_skill_index = 0
+                    self._jp_skill_seen = False
+                    received = True
+                    book_empty = True
+                    continue
+            # Skill learning finished: the game settles the result and asks whether to
+            # directly continue learning the same skill (確定 confirm / 継続 continue).
+            # Confirm the settlement; the normal flow picks the next book per filter.
+            if self.appear_then_click(TACTICAL_CLASS_SETTLE, offset=(20, 20), interval=2):
+                self.interval_reset([TACTICAL_CHECK, BOOK_EMPTY_POPUP])
+                self.interval_clear([POPUP_CONFIRM, POPUP_CANCEL, GET_MISSION])
+                continue
             if self.appear_then_click(REWARD_2, offset=(20, 20), interval=3):
                 self.interval_reset(REWARD_2_WHITE)
                 continue
@@ -530,7 +625,10 @@ class RewardTacticalClass(Dock):
                 self.interval_timer.pop(DOCK_CHECK.name, None)
                 self.interval_reset([BOOK_EMPTY_POPUP, DOCK_CHECK], interval=3)
                 continue
-            if self.appear(SKILL_CONFIRM, offset=(20, 20), interval=3):
+            # On JP the skill-confirm screen is handled by the class-start wizard
+            # (TACTICAL_SKILL_START); SKILL_CONFIRM overlaps it and would fire a
+            # second, competing selection pass that toggles the skill off.
+            if self.config.SERVER != 'jp' and self.appear(SKILL_CONFIRM, offset=(20, 20), interval=3):
                 # If not enable or can not find a skill
                 if self.config.AddNewStudent_Enable:
                     if self._tactical_skill_choose():
@@ -554,8 +652,16 @@ class RewardTacticalClass(Dock):
                 self.interval_reset([TACTICAL_CHECK, BOOK_EMPTY_POPUP])
                 self.interval_clear(ADD_NEW_STUDENT)
                 continue
-            # No books
-            if self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3):
+            # No books. On JP, BOOK_EMPTY_POPUP's red-band template also matches a
+            # permanent decoration on the books-choose screen (sim ~0.995), which
+            # drove a click loop. Only treat it as the real dialog when the
+            # class-start confirm dialog is actually up (green button visible).
+            if self.config.SERVER == 'jp':
+                book_empty_appear = self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3) \
+                    and self.appear(TACTICAL_CLASS_CONFIRM, offset=(20, 20))
+            else:
+                book_empty_appear = self.appear(BOOK_EMPTY_POPUP, offset=(20, 20), interval=3)
+            if book_empty_appear:
                 self.device.click(BOOK_EMPTY_POPUP)
                 study_finished = True
                 received = True
@@ -693,12 +799,12 @@ class RewardTacticalClass(Dock):
 
         return True
 
-    def find_not_full_level_skill(self, skip_first_screenshot=True):
+    def find_not_full_level_skills(self, skip_first_screenshot=True):
         """
-        Check up to three skills in the list, find a skill whose level is not max
+        Check up to three skills in the list, return every skill whose level is not max.
 
         Returns:
-            Selected skill's button
+            list[Button]: Trainable skill buttons, in display order (top to bottom).
 
         Pages:
             in: SKILL_CONFIRM
@@ -710,6 +816,7 @@ class RewardTacticalClass(Dock):
 
         skill_level_ocr = ExpOnSkillSelect(buttons=SKILL_LEVEL_GRIDS.buttons, lang='cnocr', name='SKILL_LEVEL')
         skill_level_list = skill_level_ocr.ocr(self.device.image)
+        result = []
         for skill_button, skill_level in list(zip(SKILL_GRIDS.buttons, skill_level_list)):
             level = skill_level.upper().replace(' ', '')
             # Empty skill slot
@@ -727,9 +834,14 @@ class RewardTacticalClass(Dock):
             # ['NEXT:MA', 'NEX T:/ 14[]]', 'NEXT:MA']  (Actually: `NEXT:MAX, NEXT:150/1400, NEXT:MAX`)
             if 'MA' not in level:
                 logger.attr('LEVEL', 'EMPTY' if len(level) == 0 else level)
-                return skill_button
+                result.append(skill_button)
 
-        return None
+        return result
+
+    def find_not_full_level_skill(self, skip_first_screenshot=True):
+        """Return the first trainable skill, or None (legacy single-skill API)."""
+        skills = self.find_not_full_level_skills(skip_first_screenshot=skip_first_screenshot)
+        return skills[0] if skills else None
 
     def run(self):
         """
