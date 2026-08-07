@@ -255,9 +255,12 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
 
         for y1, y2 in bands:
             col_hit = mask[y1:y2 + 1].any(axis=0)
-            # Character gaps grow with font size; merge columns within ~1/6 of the
-            # text height so characters of one word stay in a single line
-            gap_limit = max(3, (y2 - y1) // 6)
+            # Character gaps grow with font size; merge columns within ~1/4 of the
+            # text height so characters of one word stay in a single line. The 22px
+            # 720p quit text has 2-3px inter-character gaps; the old 3px limit sat
+            # exactly at the split boundary, so wider-spaced themes fragmented the
+            # word into per-character boxes that OCR could not read.
+            gap_limit = max(4, (y2 - y1) // 4)
             in_col = False
             gap = 0
             for x, hit in enumerate(col_hit):
@@ -291,13 +294,18 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         """
         import module.config.server as server
         from module.base.utils import crop
+        from module.base.button import Button
 
         area = QUIT_OCR_AREA.area  # (x1, y1, x2, y2)
         image = crop(self.device.image, area)
         # Quit button text is white, on colored buttons over a dimmed battle screen.
         # min(R, G, B) > 200 selects white text regardless of image channel order,
-        # which differs between screenshot methods.
-        mask = image.min(axis=2) > 200
+        # which differs between screenshot methods. 200 misses the anti-aliased
+        # stroke cores of text downscaled to the 720p working space (measured on the
+        # stuck capture: text pixels span 100-255, the cores at 150-200), leaving
+        # unreadable per-character fragments, so the 720p working space needs the
+        # lower 150 bound.
+        mask = image.min(axis=2) > 150
         lines = self._ocr_text_lines(mask)
         if not lines:
             return False
@@ -323,8 +331,13 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
             if any(target in text_str for target in targets):
                 cx = area[0] + (x1 + x2) // 2
                 cy = area[1] + (y1 + y2) // 2
+                bx1, by1, bx2, by2 = area[0] + x1, area[1] + y1, area[0] + x2, area[1] + y2
                 logger.info(f'OCR detected quit text "{text_str}" at ({cx}, {cy})')
-                self.device.click((cx, cy))
+                # device.click() requires a Button (random_rectangle_point(button.button));
+                # a raw (cx, cy) tuple raises AttributeError, so click the text box as a
+                # Button. file=None skips resource loading.
+                self.device.click(Button(area=(bx1, by1, bx2, by2), color=(),
+                                         button=(bx1, by1, bx2, by2), name='QUIT_OCR_AREA'))
                 return True
 
         return False
