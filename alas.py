@@ -114,6 +114,12 @@ class AzurLaneAutoScript:
             )
         except RequestHumanTakeover:
             logger.critical('Request human takeover')
+            # Debug module: capture the case (respects Error_SaveError) and run
+            # the agent on it, mirroring the other error paths.
+            try:
+                self.save_error_log()
+            except Exception as e:
+                logger.warning(f'[Debug] Save error log failed: {e}')
             raise CriticalError(
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> RequestHumanTakeover",
@@ -158,12 +164,17 @@ class AzurLaneAutoScript:
 
             # Debug module: move any staged candidate frames into the case and
             # run the case agent (analysis + rule-based auto-fix). Never raises.
-            try:
-                moved = self.device.error_tracker.finalize(folder)
-                from module.debug.agent import run_agent
-                run_agent(folder, device=self.device, config=self.config, moved_frames=moved)
-            except Exception as e:
-                logger.warning(f'[Debug] Case finalize/agent failed: {e}')
+            self._debug_agent(folder)
+
+    def _debug_agent(self, folder):
+        """Debug module: move staged candidate frames into a formal case dir and
+        run the case agent (analysis + rule-based auto-fix). Never raises."""
+        try:
+            moved = self.device.error_tracker.finalize(folder)
+            from module.debug.agent import run_agent
+            run_agent(folder, device=self.device, config=self.config, moved_frames=moved)
+        except Exception as e:
+            logger.warning(f'[Debug] Case finalize/agent failed: {e}')
 
     def restart(self):
         from module.handler.login import LoginHandler
