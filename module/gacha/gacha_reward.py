@@ -231,6 +231,10 @@ class RewardGacha(GachaUI, Retirement):
                 confirm_timer.reset()
                 continue
 
+            if self.handle_popup_confirm_ocr('FINISH_ORDERS'):
+                confirm_timer.reset()
+                continue
+
             if self.appear(GET_SHIP, interval=1):
                 self.device.click(STORY_SKIP)  # Fast forward for multiple orders
                 confirm_timer.reset()
