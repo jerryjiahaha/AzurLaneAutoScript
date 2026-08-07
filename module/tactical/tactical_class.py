@@ -523,6 +523,13 @@ class RewardTacticalClass(Dock):
                     received = True
                     book_empty = True
                     continue
+            # Skill learning finished: the game settles the result and asks whether to
+            # directly continue learning the same skill (確定 confirm / 継続 continue).
+            # Confirm the settlement; the normal flow picks the next book per filter.
+            if self.appear_then_click(TACTICAL_CLASS_SETTLE, offset=(20, 20), interval=2):
+                self.interval_reset([TACTICAL_CHECK, BOOK_EMPTY_POPUP])
+                self.interval_clear([POPUP_CONFIRM, POPUP_CANCEL, GET_MISSION])
+                continue
             if self.appear_then_click(REWARD_2, offset=(20, 20), interval=3):
                 self.interval_reset(REWARD_2_WHITE)
                 continue
