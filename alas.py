@@ -156,6 +156,15 @@ class AzurLaneAutoScript:
             with open(f'{folder}/log.txt', 'w', encoding='utf-8') as f:
                 f.writelines(lines)
 
+            # Debug module: move any staged candidate frames into the case and
+            # run the case agent (analysis + rule-based auto-fix). Never raises.
+            try:
+                moved = self.device.error_tracker.finalize(folder)
+                from module.debug.agent import run_agent
+                run_agent(folder, device=self.device, config=self.config, moved_frames=moved)
+            except Exception as e:
+                logger.warning(f'[Debug] Case finalize/agent failed: {e}')
+
     def restart(self):
         from module.handler.login import LoginHandler
         LoginHandler(self.config, device=self.device).app_restart()

@@ -1,0 +1,212 @@
+"""Probabilistic error-state tracker.
+
+Signals that raise the error probability:
+- identical consecutive screenshots (the game screen is not changing), scaled
+  as p = 1 - STREAK_DECAY ** streak,
+- repeated clicks on the same button (GameTooManyClick precursor),
+- the built-in stuck timer reaching its limit (the error is then confirmed).
+
+Behavior:
+- p >= THRESHOLD_STAGE: a candidate error-case directory is staged under
+  log/error_candidate/<ts>/ and every screenshot is archived into it while the
+  screenshot cadence is escalated (down to 0.2s), so the seconds before a
+  freeze are captured densely.
+- p drops below THRESHOLD_CLEAR (the screen changed again, e.g. only a slow
+  transition): the candidate directory is deleted and the probability resets.
+- On a confirmed error the error handler moves the staged frames into the
+  formal log/error/<case>/ directory via finalize().
+"""
+
+import os
+import shutil
+import time
+
+import cv2
+
+from module.base.utils import save_image
+from module.debug import settings
+from module.logger import logger
+
+FRAME_HASH_SIZE = (32, 18)
+
+
+def _frame_hash(image):
+    """Cheap perceptual signature of a working-space frame (32x18 RGB bytes)."""
+    small = cv2.resize(image, FRAME_HASH_SIZE, interpolation=cv2.INTER_AREA)
+    return small.tobytes()
+
+
+def _frames_same(hash_a, hash_b, max_diff=256):
+    """Near-identity check for frame hashes. The game keeps subtle animations
+    running on "stuck" screens (sparkles, counters), which change a handful of
+    hash bytes; a real screen change flips nearly every byte."""
+    return sum(a != b for a, b in zip(hash_a, hash_b)) <= max_diff
+
+
+class CandidateCase:
+    """A staged candidate error case: a directory collecting screenshots at
+    escalating cadence while the error probability is high."""
+
+    def __init__(self, root=settings.CANDIDATE_ROOT):
+        self.timestamp = int(time.time() * 1000)
+        self.path = os.path.join(root, str(self.timestamp))
+        os.makedirs(self.path, exist_ok=True)
+        self.frame_count = 0
+        logger.info(f'[Debug] Staging candidate error case: {self.path}')
+
+    def add_frame(self, image):
+        self.frame_count += 1
+        save_image(image, os.path.join(self.path, f'cand_{self.frame_count:04d}.png'))
+
+    def release(self):
+        """Delete the candidate directory after a false alarm."""
+        if os.path.isdir(self.path):
+            shutil.rmtree(self.path, ignore_errors=True)
+        logger.info(f'[Debug] False alarm, removed candidate error case: {self.path}')
+
+    def move_into(self, case_dir):
+        """Move staged frames into a formal case directory.
+
+        Returns:
+            int: Number of frames moved.
+        """
+        if not os.path.isdir(self.path):
+            return 0
+        moved = 0
+        for name in sorted(os.listdir(self.path)):
+            if name.endswith('.png'):
+                dst = os.path.join(case_dir, f'progressive_{moved:04d}.png')
+                shutil.move(os.path.join(self.path, name), dst)
+                moved += 1
+        try:
+            os.rmdir(self.path)
+        except OSError:
+            pass
+        return moved
+
+
+class ErrorTracker:
+    """State machine turning weak error signals into a staged, escalating
+    capture of the seconds before a freeze."""
+
+    def __init__(self):
+        self.enabled = settings.DEBUG_ENABLED
+        self.probability = 0.0
+        self.streak = 0
+        self.candidate = None
+        self._last_hash = None
+        self._last_button = None
+        self._click_count = 0
+        self._interval_forced = False
+        self._saved_limit = None
+
+    # ------------------------------------------------------------------ signals
+
+    def on_screenshot(self, image, device=None):
+        """Feed one working-space screenshot. `device` is optional (used to
+        escalate the screenshot cadence); unit tests may pass a stub or None."""
+        if not self.enabled or image is None:
+            return
+        frame_hash = _frame_hash(image)
+        if self._last_hash is not None and _frames_same(frame_hash, self._last_hash):
+            self.streak += 1
+            self.probability = max(
+                self.probability, 1 - settings.STREAK_DECAY ** self.streak)
+        else:
+            self.streak = 0
+            self.probability *= 0.25
+        self._last_hash = frame_hash
+        self._manage(device)
+        if self.candidate is not None:
+            self.candidate.add_frame(image)
+
+    def on_click(self, button):
+        """Feed a click on `button`; repeated identical clicks raise the
+        probability (GameTooManyClick precursor)."""
+        if not self.enabled:
+            return
+        name = str(button)
+        if name == self._last_button:
+            self._click_count += 1
+        else:
+            self._last_button = name
+            self._click_count = 1
+        if self._click_count >= settings.CLICK_REPEAT_LIMIT:
+            self.probability = max(self.probability, settings.CLICK_REPEAT_P)
+
+    def on_stuck_reached(self):
+        """The built-in stuck timer fired: the error is effectively confirmed."""
+        if not self.enabled:
+            return
+        self.probability = 1.0
+
+    def reset(self, device=None):
+        """Full reset: drop any candidate dir and restore the screenshot
+        cadence. Used by unit tests and after a false alarm."""
+        self.probability = 0.0
+        self.streak = 0
+        self._last_hash = None
+        self._click_count = 0
+        if self.candidate is not None:
+            self.candidate.release()
+            self.candidate = None
+        self._restore_interval(device)
+
+    # ------------------------------------------------------------ case staging
+
+    def _manage(self, device=None):
+        p = self.probability
+        if p >= settings.THRESHOLD_STAGE and self.candidate is None:
+            self.candidate = CandidateCase()
+        elif self.candidate is not None and p < settings.THRESHOLD_CLEAR:
+            self.candidate.release()
+            self.candidate = None
+            self._restore_interval(device)
+        if self.candidate is not None and p >= settings.THRESHOLD_STAGE:
+            # Re-evaluate cadence on every frame so the interval escalates with
+            # the probability (0.25s -> 0.2s) instead of freezing at stage time.
+            self._force_interval(device)
+
+    def _target_interval(self):
+        if self.probability >= settings.FAST_INTERVAL_P:
+            return settings.FAST_INTERVAL
+        return settings.MID_INTERVAL
+
+    def _force_interval(self, device=None):
+        if device is None:
+            return
+        timer = getattr(device, '_screenshot_interval', None)
+        if timer is None:
+            return
+        if not self._interval_forced:
+            self._saved_limit = timer.limit
+            self._interval_forced = True
+        timer.limit = min(timer.limit, self._target_interval())
+
+    def _restore_interval(self, device=None):
+        if not self._interval_forced:
+            return
+        if device is not None:
+            timer = getattr(device, '_screenshot_interval', None)
+            if timer is not None and self._saved_limit is not None:
+                timer.limit = self._saved_limit
+        self._interval_forced = False
+        self._saved_limit = None
+
+    # ---------------------------------------------------------------- finalize
+
+    def finalize(self, case_dir):
+        """Called by the error handler on a confirmed error: move staged frames
+        into the formal case directory.
+
+        Returns:
+            int: Number of staged frames moved.
+        """
+        if not self.enabled or self.candidate is None:
+            return 0
+        moved = self.candidate.move_into(case_dir)
+        self.candidate = None
+        self._restore_interval()
+        if moved:
+            logger.info(f'[Debug] {moved} staged frames moved into {case_dir}')
+        return moved
