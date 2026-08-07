@@ -264,6 +264,7 @@ class Device(Screenshot, Control, AppControl):
         logger.warning('Wait too long')
         logger.warning(f'Waiting for {self.detect_record}')
         self.stuck_record_clear()
+        self.error_tracker.on_stuck_reached()
 
         if self.app_is_running():
             raise GameStuckError(f'Wait too long')
@@ -273,6 +274,7 @@ class Device(Screenshot, Control, AppControl):
     def handle_control_check(self, button):
         self.stuck_record_clear()
         self.click_record_add(button)
+        self.error_tracker.on_click(button, image=getattr(self, 'image', None))
         self.click_record_check()
 
     def click_record_add(self, button):
@@ -313,12 +315,14 @@ class Device(Screenshot, Control, AppControl):
             logger.warning(f'Too many click for a button: {count[0][0]}')
             logger.warning(f'History click: {[str(prev) for prev in self.click_record]}')
             self.click_record_clear()
+            self.error_tracker.on_stuck_reached()
             raise GameTooManyClickError(f'Too many click for a button: {count[0][0]}')
         if len(count) >= 2 and count[0][1] >= 6 and count[1][1] >= 6:
             show_function_call()
             logger.warning(f'Too many click between 2 buttons: {count[0][0]}, {count[1][0]}')
             logger.warning(f'History click: {[str(prev) for prev in self.click_record]}')
             self.click_record_clear()
+            self.error_tracker.on_stuck_reached()
             raise GameTooManyClickError(f'Too many click between 2 buttons: {count[0][0]}, {count[1][0]}')
 
     def disable_stuck_detection(self):
@@ -332,6 +336,8 @@ class Device(Screenshot, Control, AppControl):
 
         self.click_record_check = empty_function
         self.stuck_record_check = empty_function
+        self.error_tracker.reset(device=self)
+        self.error_tracker.enabled = False
 
     def app_start(self):
         if not self.config.Error_HandleError:

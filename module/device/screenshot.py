@@ -176,12 +176,19 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
             if self.config.Error_SaveError:
                 self.screenshot_deque.append({'time': datetime.now(), 'image': self.image})
 
+            self.error_tracker.on_screenshot(self.image, device=self)
+
             if self.check_screen_size() and self.check_screen_black():
                 break
             else:
                 continue
 
         return self.image
+
+    @cached_property
+    def error_tracker(self):
+        from module.debug.error_tracker import ErrorTracker
+        return ErrorTracker()
 
     @property
     def has_cached_image(self):
@@ -330,6 +337,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
         if interval != self._screenshot_interval.limit:
             logger.info(f'Screenshot interval set to {interval}s')
             self._screenshot_interval.limit = interval
+        self.error_tracker.on_interval_set(interval)
 
     def image_show(self, image=None):
         if image is None:
