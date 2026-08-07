@@ -42,7 +42,7 @@ import numpy as np
 import module.config.server as server
 from module.base.button import Button
 from module.base.template import Template
-from module.base.utils import crop, image_size
+from module.base.utils import crop, image_size, ocr_text_lines
 from module.campaign.assets import OCR_OIL
 from module.combat_ui.assets import QUIT_OCR_AREA
 from module.daily.assets import DAILY_PREV, DAILY_SKIP
@@ -79,61 +79,6 @@ QUIT_TEXT_BY_SERVER = {
 QUIT_LANG_BY_SERVER = {'cn': 'cnocr', 'en': 'azur_lane', 'jp': 'cnocr', 'tw': 'cnocr'}
 
 
-def _ocr_text_lines(mask):
-    """Mirror of Combat._ocr_text_lines (module/combat/combat.py): group white
-    text pixels into text line bounding boxes.
-
-    Args:
-        mask (np.ndarray): bool array, shape (height, width), True on text pixels.
-
-    Returns:
-        list[tuple]: [(x1, y1, x2, y2), ...], coordinates relative to the mask.
-    """
-    lines = []
-    # Split rows into bands, 3 blank rows end a band
-    row_hit = mask.any(axis=1)
-    bands = []
-    in_band = False
-    gap = 0
-    for y, hit in enumerate(row_hit):
-        if hit:
-            if not in_band:
-                y1 = y
-                in_band = True
-            gap = 0
-        elif in_band:
-            gap += 1
-            if gap > 2:
-                bands.append((y1, y - 1))
-                in_band = False
-    if in_band:
-        bands.append((y1, len(row_hit) - 1))
-
-    for y1, y2 in bands:
-        col_hit = mask[y1:y2 + 1].any(axis=0)
-        gap_limit = max(3, (y2 - y1) // 6)
-        in_col = False
-        gap = 0
-        for x, hit in enumerate(col_hit):
-            if hit:
-                if not in_col:
-                    x1 = x
-                    in_col = True
-                gap = 0
-            elif in_col:
-                gap += 1
-                if gap > gap_limit:
-                    x2 = x - 1
-                    if x2 - x1 >= 5 and y2 - y1 >= 8:
-                        lines.append((x1, y1, x2, y2))
-                    in_col = False
-        if in_col:
-            x2 = len(col_hit) - 1
-            if x2 - x1 >= 5 and y2 - y1 >= 8:
-                lines.append((x1, y1, x2, y2))
-    return lines
-
-
 def ocr_quit_text(image):
     """Replicate the quit-text OCR of Combat._ocr_detect_quit() on one image.
 
@@ -145,8 +90,10 @@ def ocr_quit_text(image):
     """
     area = QUIT_OCR_AREA.area
     image = crop(image, area)
-    mask = image.min(axis=2) > 200
-    lines = _ocr_text_lines(mask)
+    # Keep in sync with Combat._ocr_detect_quit(): the 720p working space needs
+    # the lower 150 bound for anti-aliased text cores after hi-res downscale.
+    mask = image.min(axis=2) > 150
+    lines = ocr_text_lines(mask)
     if not lines:
         return [], False
 

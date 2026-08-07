@@ -52,7 +52,13 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
-        x, y = self._native_coord(x, y)
+        from module.device.method.utils import HierarchyButton
+        if not isinstance(button, HierarchyButton):
+            # Button coordinates live in the 720p working space; HierarchyButton
+            # coordinates come straight from the UI hierarchy dump and are already
+            # in native device pixels, so scaling them again would double-scale
+            # (e.g. click at 2x the element position on a 2560x1440 device).
+            x, y = self._native_coord(x, y)
         logger.info(
             'Click %s @ %s' % (point2str(x, y), button)
         )
