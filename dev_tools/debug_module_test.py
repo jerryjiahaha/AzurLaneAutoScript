@@ -334,6 +334,63 @@ if findings is not None:
 shutil.rmtree(case, ignore_errors=True)
 tracker2.reset(device=dev2)
 
+# ---- Part D: task-round session archive (action-anchored sequences)
+print('=== Part D: task-round session archive ===')
+tracker7 = ErrorTracker()
+dev7 = StubDevice()
+tracker7.start_session('TestTask')
+frame_x = rng_frame(70)
+frame_y = rng_frame(71)
+tracker7.on_screenshot(frame_x, device=dev7)
+tracker7.on_click('BTN', image=frame_x)          # pre-action frame archived
+time.sleep(0.3)
+tracker7.on_screenshot(frame_y, device=dev7)     # post
+time.sleep(0.3)
+tracker7.on_screenshot(frame_y, device=dev7)     # burst 1, deduped (same as post)
+time.sleep(0.3)
+tracker7.on_screenshot(rng_frame(72), device=dev7)  # burst 2
+session_path = tracker7.session.path
+files = os.listdir(session_path)
+check('pre frame archived', any(f.endswith('_pre.jpg') for f in files), f'{sorted(files)}')
+check('post frame archived', any('_post' in f for f in files), f'{sorted(files)}')
+check('burst frames archived', any('_b' in f for f in files), f'{sorted(files)}')
+check('dedup skips unchanged burst frame',
+      len([f for f in files if '_post' in f or '_b' in f]) == 2, f'{sorted(files)}')
+tracker7.end_session(success=True)
+check('session purged on success', not os.path.isdir(session_path))
+
+# failure path: session kept, finalize promotes it into the error case
+tracker7.start_session('FailTask')
+tracker7.on_screenshot(frame_x, device=dev7)
+tracker7.on_click('BTN', image=frame_x)
+time.sleep(0.3)
+tracker7.on_screenshot(rng_frame(80), device=dev7)
+session_path2 = tracker7.session.path
+tracker7.end_session(success=False)
+check('failed session kept on disk', os.path.isdir(session_path2))
+case7 = tempfile.mkdtemp(prefix='session_case_')
+tracker7.finalize(case7)
+check('finalize promotes session into case',
+      os.path.isdir(os.path.join(case7, 'session_archive')))
+shutil.rmtree(case7, ignore_errors=True)
+tracker7.reset(device=dev7)
+
+# cadence: burst (0.25s) right after an action, trail (1.0s) after BURST_TIME
+tracker8 = ErrorTracker()
+dev8 = StubDevice()
+tracker8.on_screenshot(frame_x, device=dev8)
+tracker8.on_click('BTN', image=frame_x)
+tracker8.on_screenshot(frame_x, device=dev8)
+check('burst cadence 0.25 right after action',
+      dev8._screenshot_interval.limit <= 0.25 + 1e-9,
+      f'limit={dev8._screenshot_interval.limit}')
+time.sleep(1.3)  # past BURST_TIME
+tracker8.on_screenshot(frame_x, device=dev8)
+check('trail cadence 1.0 after burst',
+      0.9 <= dev8._screenshot_interval.limit <= 1.1,
+      f'limit={dev8._screenshot_interval.limit}')
+tracker8.reset(device=dev8)
+
 print()
 print(f'RESULT: {PASS} passed, {FAIL} failed')
 raise SystemExit(1 if FAIL else 0)

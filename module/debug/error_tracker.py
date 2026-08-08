@@ -85,6 +85,58 @@ class CandidateCase:
         return moved
 
 
+class TaskSession:
+    """Action-anchored capture archive for one task round.
+
+    Every action archives the frame before it (pre), then the following
+    screenshots as post/burst/trail frames (deduplicated). The whole directory
+    is purged when the task round succeeds, or moved into the formal error case
+    when it fails, giving the error record the full state-check history.
+    """
+
+    def __init__(self, name, root=settings.SESSION_ROOT):
+        self.path = os.path.join(root, f'{name}_{int(time.time() * 1000)}')
+        os.makedirs(self.path, exist_ok=True)
+        self.sequence = 0
+        self._last_hash = None
+        logger.info(f'[Debug] Session archive started: {self.path}')
+
+    def _save(self, image, filename):
+        ok, buf = cv2.imencode(
+            '.jpg', cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+            [int(cv2.IMWRITE_JPEG_QUALITY), settings.SESSION_JPEG_QUALITY])
+        if ok:
+            with open(os.path.join(self.path, filename), 'wb') as f:
+                f.write(buf.tobytes())
+
+    def begin_action(self, image):
+        self.sequence += 1
+        self._last_hash = None
+        self._save(image, f's{self.sequence:03d}_pre.jpg')
+        return self.sequence
+
+    def add_frame(self, image, role, index):
+        frame_hash = _frame_hash(image)
+        if self._last_hash is not None and _frames_same(frame_hash, self._last_hash):
+            return False  # dedup: an unchanged screen adds no evidence
+        self._last_hash = frame_hash
+        self._save(image, f's{self.sequence:03d}_{role}{index}.jpg')
+        return True
+
+    def purge(self):
+        if os.path.isdir(self.path):
+            shutil.rmtree(self.path, ignore_errors=True)
+        logger.info(f'[Debug] Task succeeded, purged session archive: {self.path}')
+
+    def move_into(self, case_dir):
+        if not os.path.isdir(self.path):
+            return 0
+        dst = os.path.join(case_dir, 'session_archive')
+        shutil.move(self.path, dst)
+        logger.info(f'[Debug] Session archive moved into {dst}')
+        return 1
+
+
 class ErrorTracker:
     """State machine turning weak error signals into a staged, escalating
     capture of the seconds before a freeze."""
@@ -99,7 +151,12 @@ class ErrorTracker:
         self._click_count = 0
         self._same_since = None
         self._last_activity = None
+        self._last_action = None
         self._flow_limit = 0.3
+        self.session = None
+        self._post_pending = False
+        self._burst_index = 0
+        self._trail_index = 0
 
     # ------------------------------------------------------------------ signals
 
@@ -124,14 +181,17 @@ class ErrorTracker:
         self._apply_cadence(device)
         if self.candidate is not None:
             self.candidate.add_frame(image)
+        self._session_add_frame(image)
 
-    def on_click(self, button):
+    def on_click(self, button, image=None):
         """Feed a click on `button`; repeated identical clicks raise the
-        probability (GameTooManyClick precursor)."""
+        probability (GameTooManyClick precursor). Also starts the action-anchored
+        capture sequence (pre/burst/trail) for the task-round session."""
         if not self.enabled:
             return
         name = str(button)
         self._last_activity = time.time()
+        self.on_action(name, image)
         if name == self._last_button:
             self._click_count += 1
         else:
@@ -151,6 +211,76 @@ class ErrorTracker:
         The tracker never slows below a deliberately slow flow interval."""
         self._flow_limit = float(limit)
 
+    # ------------------------------------------------------- task-round session
+
+    def start_session(self, name):
+        """Start a task-round capture session (action-anchored state checks)."""
+        if not self.enabled or not settings.SESSION_ENABLED:
+            return
+        self.end_session(success=True)  # close any stale session
+        self._purge_stale_sessions()
+        self.session = TaskSession(name)
+
+    def end_session(self, success=True, case_dir=None):
+        """Close the task-round session: purge on success; on failure keep the
+        archive on disk (finalize() promotes it into the error case)."""
+        if self.session is None:
+            return
+        if success:
+            self.session.purge()
+            self.session = None
+        elif case_dir is not None:
+            self.session.move_into(case_dir)
+            self.session = None
+        self._post_pending = False
+        self._burst_index = 0
+        self._trail_index = 0
+
+    def _purge_stale_sessions(self, max_age=3600):
+        """Drop leftover session dirs from rounds that never got promoted."""
+        root = settings.SESSION_ROOT
+        if not os.path.isdir(root):
+            return
+        now = time.time()
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            try:
+                if now - os.path.getmtime(path) > max_age:
+                    shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                pass
+
+    def on_action(self, name='', image=None):
+        """An action (click/swipe/drag) is about to happen: archive the current
+        frame as the pre-action evidence and start the burst/trail sequence."""
+        if not self.enabled:
+            return
+        self._last_action = time.time()
+        if self.session is not None:
+            if image is None:
+                image = getattr(self, 'device_image', None)
+            if image is not None:
+                self.session.begin_action(image)
+            self._post_pending = True
+            self._burst_index = 0
+            self._trail_index = 0
+
+    def _session_add_frame(self, image):
+        if self.session is None or self._last_action is None:
+            return
+        now = time.time()
+        since_action = now - self._last_action
+        if self._post_pending:
+            self._post_pending = False
+            self.session.add_frame(image, 'post', 0)
+        elif since_action < settings.BURST_TIME:
+            self._burst_index += 1
+            self.session.add_frame(image, 'b', self._burst_index)
+        elif since_action < settings.BURST_TIME + settings.TRAIL_TIME:
+            self._trail_index += 1
+            self.session.add_frame(image, 't', self._trail_index)
+        # beyond the trail window: the next action starts a new sequence
+
     def reset(self, device=None):
         """Full reset: drop any candidate dir and restore the screenshot
         cadence. Used by unit tests and after a false alarm."""
@@ -163,6 +293,10 @@ class ErrorTracker:
         if self.candidate is not None:
             self.candidate.release()
             self.candidate = None
+        if self.session is not None:
+            self.session.purge()
+            self.session = None
+        self._post_pending = False
         self._apply_cadence(device)
 
     # ------------------------------------------------------------ case staging
@@ -188,8 +322,11 @@ class ErrorTracker:
         a deliberately slow flow interval (e.g. combat 1.0s)."""
         now = time.time()
         t_same = (now - self._same_since) if self._same_since is not None else 0.0
-        if self._last_activity is not None and (now - self._last_activity) <= settings.ACTIVITY_WINDOW:
-            interval = settings.FAST_INTERVAL
+        since_action = (now - self._last_action) if self._last_action is not None else None
+        if since_action is not None and since_action < settings.BURST_TIME:
+            interval = settings.BURST_INTERVAL
+        elif since_action is not None and since_action < settings.BURST_TIME + settings.TRAIL_TIME:
+            interval = settings.TRAIL_INTERVAL
         elif t_same < 1.0:
             interval = settings.FAST_INTERVAL
         elif t_same < settings.STATIC_MID_TIME:
@@ -224,10 +361,15 @@ class ErrorTracker:
         Returns:
             int: Number of staged frames moved.
         """
-        if not self.enabled or self.candidate is None:
+        if not self.enabled:
             return 0
-        moved = self.candidate.move_into(case_dir)
-        self.candidate = None
+        moved = 0
+        if self.candidate is not None:
+            moved += self.candidate.move_into(case_dir)
+            self.candidate = None
+        if self.session is not None:
+            moved += self.session.move_into(case_dir)
+            self.session = None
         if moved:
-            logger.info(f'[Debug] {moved} staged frames moved into {case_dir}')
+            logger.info(f'[Debug] {moved} staged elements moved into {case_dir}')
         return moved

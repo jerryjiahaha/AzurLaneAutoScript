@@ -61,6 +61,22 @@ STATIC_MID_INTERVAL = _env_float('ALAS_DEBUG_STATIC_MID_INTERVAL', 0.5)
 STATIC_SLOW_INTERVAL = _env_float('ALAS_DEBUG_STATIC_SLOW_INTERVAL', 1.0)
 HEARTBEAT_INTERVAL = _env_float('ALAS_DEBUG_HEARTBEAT', 2.0)        # t_same >= STATIC_SLOW_TIME
 
+# Action-anchored capture sequences: after every action (click/swipe/drag) the
+# cadence runs at BURST_INTERVAL (4fps) for BURST_TIME, then TRAIL_INTERVAL
+# (1fps) for TRAIL_TIME or until the next action, forming a coherent state
+# check around each action.
+BURST_TIME = _env_float('ALAS_DEBUG_BURST_TIME', 1.0)
+BURST_INTERVAL = _env_float('ALAS_DEBUG_BURST_INTERVAL', 0.25)
+TRAIL_TIME = _env_float('ALAS_DEBUG_TRAIL_TIME', 10.0)
+TRAIL_INTERVAL = _env_float('ALAS_DEBUG_TRAIL_INTERVAL', 1.0)
+
+# Per-task-round session archive: log/session/<task>_<ts>/ collects the action
+# sequences; purged when the task succeeds, promoted into the error case when
+# it fails.
+SESSION_ENABLED = _env_bool('ALAS_DEBUG_SESSION', True)
+SESSION_ROOT = './log/session'
+SESSION_JPEG_QUALITY = 92
+
 # Repeated-click signal: the same button clicked >= CLICK_REPEAT_LIMIT times
 # pushes probability to at least CLICK_REPEAT_P (GameTooManyClick precursor).
 CLICK_REPEAT_LIMIT = 6

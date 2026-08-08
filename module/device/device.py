@@ -273,7 +273,7 @@ class Device(Screenshot, Control, AppControl):
     def handle_control_check(self, button):
         self.stuck_record_clear()
         self.click_record_add(button)
-        self.error_tracker.on_click(button)
+        self.error_tracker.on_click(button, image=getattr(self, 'image', None))
         self.click_record_check()
 
     def click_record_add(self, button):

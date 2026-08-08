@@ -65,12 +65,16 @@ class AzurLaneAutoScript:
             exit(1)
 
     def run(self, command, skip_first_screenshot=False):
+        self.device.error_tracker.start_session(command)
+        success = False
         try:
             if not skip_first_screenshot:
                 self.device.screenshot()
             self.__getattribute__(command)()
+            success = True
             return True
         except TaskEnd:
+            success = True
             return True
         except GameNotRunningError as e:
             logger.warning(e)
@@ -131,6 +135,11 @@ class AzurLaneAutoScript:
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> Exception occured",
             )
+        finally:
+            # Debug module: purge the session archive on success; on failure the
+            # archive stays on disk and is promoted into the error case by
+            # save_error_log() -> error_tracker.finalize().
+            self.device.error_tracker.end_session(success=success)
 
     def save_error_log(self):
         """
