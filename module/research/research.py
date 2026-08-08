@@ -68,6 +68,11 @@ class RewardResearch(ResearchSelector, ResearchQueue, StorageHandler):
             if self.handle_popup_confirm('RESEARCH_RESET'):
                 executed = True
                 continue
+            if self.handle_popup_confirm_ocr('RESEARCH_RESET'):
+                # Themed confirm popup (確定) that no template matches; same
+                # fallback as the gacha flush flow.
+                executed = True
+                continue
 
             # End
             if executed and self.is_in_research():
@@ -215,6 +220,8 @@ class RewardResearch(ResearchSelector, ResearchQueue, StorageHandler):
                 available = True
                 continue
             if self.handle_popup_confirm('RESEARCH_START'):
+                continue
+            if self.handle_popup_confirm_ocr('RESEARCH_START'):
                 continue
 
             # End
