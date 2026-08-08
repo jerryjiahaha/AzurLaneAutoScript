@@ -422,30 +422,19 @@ class Uiautomator2(Connection):
         Alas does not actively check resolution but the width and height of screenshots.
         However, some screenshot methods do not provide device resolution, so check it here.
 
-        Accepts 1280x720, 720x1280, and any uniform 16:9 resolution with a long
-        side >= 1280 (screenshots are downscaled to the 1280x720 working space by
-        normalize_screen(), so the returned size is only used for reporting and as
-        a device-resolution probe).
+        Accepts any resolution: normalize_screen() downscales 16:9 frames,
+        crops letterboxed content and stretches the rest to the 1280x720
+        working space, so the returned size is only used for reporting and as
+        a device-resolution probe.
 
         Returns:
             (width, height)
 
         Raises:
-            RequestHumanTakeover: If resolution is not 1280x720 or a 16:9 resolution >= 1280x720
+            RequestHumanTakeover: If the probe fails entirely.
         """
         width, height = self.resolution_uiautomator2()
         logger.attr('Screen_size', f'{width}x{height}')
-        if width == 1280 and height == 720:
-            return (width, height)
-        if width == 720 and height == 1280:
-            return (width, height)
-        long_side, short_side = max(width, height), min(width, height)
-        if long_side >= 1280 and abs(long_side / short_side - 16 / 9) <= 0.01:
-            return (width, height)
-
-        logger.critical(f'Resolution not supported: {width}x{height}')
-        logger.critical('Please set emulator resolution to 1280x720 or a 16:9 resolution >= 1280x720')
-        raise RequestHumanTakeover
 
     @retry
     def proc_list_uiautomator2(self) -> t.List[ProcessInfo]:

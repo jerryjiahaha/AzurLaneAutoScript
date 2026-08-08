@@ -161,7 +161,7 @@ def report_screenshot(path, image, twin_path=None, names=None, quit_ocr=False):
     Returns:
         bool: PASS / FAIL
     """
-    normalized, native = normalize_screen(image)
+    normalized, _area, native = normalize_screen(image)
     w, h = image_size(normalized)
     assert (w, h) == (1280, 720), f'{path}: normalized size is {w}x{h}, expected 1280x720'
 

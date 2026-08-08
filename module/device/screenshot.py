@@ -21,26 +21,67 @@ from module.exception import RequestHumanTakeover, ScriptError
 from module.logger import logger
 
 
-def normalize_screen(image):
-    """Downscale any uniform 16:9 frame to the 1280x720 working space.
+def _detect_content_area(image, black_threshold=8):
+    """Find the letterboxed content area (the non-black region) of a frame.
+
+    Emulators render the game's 16:9 output centered on the window with black
+    bars for other aspect ratios; the bars are pure black while even dark game
+    scenes average well above the threshold.
 
     Returns:
-        (np.ndarray, tuple[int, int]): (normalized image, native size of the
-        original frame as captured, pre-rotation). Portrait frames are
-        downscaled to (720, 1280); the existing orientation handling in
-        _handle_orientated_image() rotates them to (1280, 720) afterwards.
+        tuple[int, int, int, int]: (x1, y1, x2, y2) content box in native px.
+    """
+    height, width = image.shape[:2]
+    row = image.mean(axis=(1, 2))
+    col = image.mean(axis=(0, 2))
+    top = 0
+    while top < height and row[top] < black_threshold:
+        top += 1
+    bottom = height
+    while bottom > top and row[bottom - 1] < black_threshold:
+        bottom -= 1
+    left = 0
+    while left < width and col[left] < black_threshold:
+        left += 1
+    right = width
+    while right > left and col[right - 1] < black_threshold:
+        right -= 1
+    return left, top, right, bottom
+
+
+def normalize_screen(image):
+    """Normalize any frame to the 1280x720 working space.
+
+    Uniform 16:9 frames are downscaled directly; other aspect ratios are
+    cropped to their letterboxed 16:9 content area (detected by black bars)
+    before downscaling, falling back to a full-frame stretch when no content
+    area is found (e.g. a genuinely black loading frame). Portrait frames
+    normalize to (720, 1280) and are rotated by the caller's orientation
+    handling afterwards.
+
+    Returns:
+        (np.ndarray, tuple, tuple): (normalized image, content area in native
+        pixels (x1, y1, x2, y2) as captured, native size of the original
+        frame).
     """
     width, height = image_size(image)
     native = (width, height)
     if (width, height) == (1280, 720):
-        return image, native
+        return image, (0, 0, 1280, 720), native
     long_side, short_side = max(width, height), min(width, height)
-    if long_side < 1280 or abs(long_side / short_side - 16 / 9) > 0.01:
-        # Not a uniform 16:9 frame; leave untouched so check_screen_size()
-        # keeps rejecting it with the existing RequestHumanTakeover path.
-        return image, native
+    if abs(long_side / short_side - 16 / 9) <= 0.01:
+        area = (0, 0, width, height)
+    else:
+        area = _detect_content_area(image)
+    ax1, ay1, ax2, ay2 = area
+    if (ax2 - ax1) < 32 or (ay2 - ay1) < 32 or (ax2 - ax1) * (ay2 - ay1) < 0.1 * width * height:
+        # Degenerate detection; stretch the whole frame so the coordinate
+        # space stays consistent.
+        area = (0, 0, width, height)
+        ax1, ay1, ax2, ay2 = area
+    content = image[ay1:ay2, ax1:ax2]
     target = (1280, 720) if width > height else (720, 1280)
-    return cv2.resize(image, target, interpolation=cv2.INTER_LANCZOS4), native
+    return cv2.resize(content, target, interpolation=cv2.INTER_LANCZOS4), area, native
 
 
 class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
@@ -85,7 +126,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
                 method = self.config.Emulator_ScreenshotMethod
             method = self.screenshot_methods.get(method, self.screenshot_adb)
             self.image = method()
-            self.image, self._screen_size = normalize_screen(self.image)
+            self.image, self._screen_area, self._screen_size = normalize_screen(self.image)
 
             if self.config.Emulator_ScreenshotDedithering:
                 # This will take 40-60ms
@@ -127,6 +168,26 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
             # Recorded frame was portrait; report the landscape orientation
             return height, width
         return width, height
+
+    @property
+    def screen_area(self):
+        """Content area of the latest captured frame in native pixels,
+        landscape orientation: (x1, y1, x2, y2).
+
+        For a letterboxed frame this is the 16:9 game area inside the black
+        bars; click coordinates map through it. Falls back to the full
+        1280x720 frame when no screenshot has been captured yet.
+        """
+        x1, y1, x2, y2 = getattr(self, '_screen_area', (0, 0, 1280, 720))
+        if (x2 - x1) >= (y2 - y1):
+            return x1, y1, x2, y2
+        # Stored pre-rotation portrait area; map to landscape per orientation
+        raw_w, raw_h = getattr(self, '_screen_size', (1280, 720))
+        if self.orientation == 1:  # ROTATE_90_COUNTERCLOCKWISE
+            return raw_h - y2, x1, raw_h - y1, x2
+        if self.orientation == 3:  # ROTATE_90_CLOCKWISE
+            return y1, raw_w - x2, y2, raw_w - x1
+        return x1, y1, x2, y2
 
     def _handle_orientated_image(self, image):
         """
@@ -250,9 +311,9 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
 
     def check_screen_size(self):
         """
-        Screen size must be 1280x720, or a uniform 16:9 resolution >= 1280x720
-        (which normalize_screen() downscales to 1280x720 before this check).
-        Take a screenshot before call.
+        Every frame is normalized to the 1280x720 working space by
+        normalize_screen() (16:9 downscale, letterbox crop, or stretch), so
+        this check passes for any resolution. Take a screenshot before call.
         """
         if self._screen_size_checked:
             return True

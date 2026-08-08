@@ -92,6 +92,7 @@ class Device(Screenshot, Control, AppControl):
         # screenshot. Defaults to the working resolution so any control call
         # before the first screenshot falls back safely.
         self._screen_size = (1280, 720)
+        self._screen_area = (0, 0, 1280, 720)
 
         # Auto-fill emulator info
         if IS_WINDOWS and self.config.EmulatorInfo_Emulator == 'auto':

@@ -16,19 +16,28 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
         pass
 
     def _native_coord(self, x, y):
-        """Upscale 720p-space coords to native device pixels.
+        """Map 720p-space coords to native device pixels.
 
-        minitouch/MaaTouch self-scale from their server banner (max_x/max_y),
-        so they must receive 720p coords untouched. All other control methods
-        need absolute native pixels.
+        The mapping goes through the letterboxed content area (screen_area): a
+        720p point scales into the content box and shifts by its offset. For
+        minitouch/MaaTouch (which self-scale from their server banner to the
+        full display) the point is pre-mapped to the full-frame 720p equivalent
+        so their scaling lands on the content.
 
         Returns:
-            tuple[int, int]: (x, y) in native device pixels.
+            tuple[int, int]: (x, y) in native device pixels (or full-frame
+            720p for minitouch/MaaTouch).
         """
+        x1, y1, x2, y2 = self.screen_area
+        cw, ch = x2 - x1, y2 - y1
+        if cw <= 0 or ch <= 0:
+            cw, ch = 1280, 720
         if self.config.Emulator_ControlMethod in ('minitouch', 'MaaTouch'):
-            return int(x), int(y)
-        width, height = self.screen_size  # landscape native size, from normalize_screen()
-        return int(x * width / 1280), int(y * height / 720)
+            width, height = self.screen_size
+            fx = (x1 + x * cw / 1280) * 1280 / width
+            fy = (y1 + y * ch / 720) * 720 / height
+            return int(fx), int(fy)
+        return int(x1 + x * cw / 1280), int(y1 + y * ch / 720)
 
     @cached_property
     def click_methods(self):
