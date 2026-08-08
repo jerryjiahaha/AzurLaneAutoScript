@@ -49,9 +49,6 @@ class ResearchQueue(ResearchUI):
             if self.handle_popup_confirm('RESEARCH_QUEUE'):
                 self.interval_reset(RESEARCH_QUEUE_ADD)
                 continue
-            if self.handle_popup_confirm_ocr('RESEARCH_QUEUE'):
-                self.interval_reset(RESEARCH_QUEUE_ADD)
-                continue
 
         self.ensure_research_center_stable()
         return True

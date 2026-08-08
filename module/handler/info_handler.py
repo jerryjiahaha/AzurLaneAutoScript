@@ -1,3 +1,5 @@
+import time
+
 from scipy import signal
 
 from module.base.base import ModuleBase
@@ -107,6 +109,7 @@ class InfoHandler(ModuleBase):
     Popup info
     """
     _popup_offset = (3, 30)
+    _ocr_confirm_last = {}
 
     def handle_popup_confirm(self, name='', offset=None, interval=2):
         if offset is None:
@@ -122,9 +125,12 @@ class InfoHandler(ModuleBase):
             self.device.click(POPUP_CONFIRM_WHITE)
             POPUP_CONFIRM_WHITE.name = POPUP_CONFIRM_WHITE.name[:-len(name) - 1]
             return True
-        return False
+        # Themed confirm popup (確定/OK) that no template matches: OCR fallback.
+        # Interval-gated so the probe (blue mask + OCR) runs at most once per
+        # `interval` even on screens that carry blue elements in the popup band.
+        return self.handle_popup_confirm_ocr(name, interval=interval)
 
-    def handle_popup_confirm_ocr(self, name=''):
+    def handle_popup_confirm_ocr(self, name='', interval=1.0):
         """
         OCR-detect and click a themed popup confirm button that no template matches.
 
@@ -135,6 +141,11 @@ class InfoHandler(ModuleBase):
         Returns:
             bool: If a confirm button was found and clicked.
         """
+        now = time.time()
+        last = self._ocr_confirm_last.get(name, 0.0)
+        if now - last < interval:
+            return False
+        self._ocr_confirm_last[name] = now
         import module.config.server as server
         from module.base.button import Button
         from module.base.utils import crop, ocr_text_lines
