@@ -55,6 +55,10 @@ class CandidateCase:
         logger.info(f'[Debug] Staging candidate error case: {self.path}')
 
     def add_frame(self, image):
+        if not os.path.isdir(self.path):
+            # The dir may have been cleaned externally while the case is
+            # staged; recreate it so the capture never crashes error handling.
+            os.makedirs(self.path, exist_ok=True)
         self.frame_count += 1
         save_image(image, os.path.join(self.path, f'cand_{self.frame_count:04d}.png'))
 
