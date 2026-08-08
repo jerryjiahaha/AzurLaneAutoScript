@@ -36,9 +36,25 @@ def _button_by_name(name):
 def decide(findings, frames):
     """Turn analysis findings into fix actions (not yet applied)."""
     actions = []
-    for item in findings.get('page_checks', []):
-        if item.get('flag') != 'drift' or not item.get('in_waiting_set'):
-            continue
+    drifts = [item for item in findings.get('page_checks', [])
+              if item.get('flag') == 'drift' and item.get('in_waiting_set')]
+    if len(drifts) > 1:
+        # Ambiguity guard: a frame matching several page checks at 0.5-0.85 is
+        # not identifiable as any single page (live case 1786209400778 matched
+        # 5 checks on a non-dorm frame). Extracting templates for all of them
+        # would corrupt every affected page detection, so extract none.
+        names = ', '.join(item['name'] for item in drifts)
+        for item in drifts:
+            actions.append({
+                'type': 'extract_template',
+                'button': item['name'],
+                'page': item.get('page', ''),
+                'area': list(item.get('area', ())),
+                'old_sim': item['sim'],
+                'status': f'skipped: ambiguous frame ({len(drifts)} drift candidates: {names})',
+            })
+    elif drifts:
+        item = drifts[0]
         actions.append({
             'type': 'extract_template',
             'button': item['name'],
@@ -111,6 +127,8 @@ def _apply_click_confirm(action, device):
 def apply(actions, case_dir, frames, device=None):
     """Apply fix actions, recording their outcome on each action dict."""
     for action in actions:
+        if 'status' in action:
+            continue  # pre-decided (e.g. ambiguity guard)
         try:
             if action['type'] == 'extract_template':
                 action['status'] = _apply_extract_template(action, case_dir, frames)

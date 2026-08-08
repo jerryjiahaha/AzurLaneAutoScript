@@ -391,6 +391,31 @@ check('trail cadence 1.0 after burst',
       f'limit={dev8._screenshot_interval.limit}')
 tracker8.reset(device=dev8)
 
+# Part D2: ambiguity guard - a frame matching 2+ page checks extracts nothing
+print('=== Part D2: extract_template ambiguity guard ===')
+from module.debug.rules import decide
+
+fake_findings = {
+    'page_checks': [
+        {'name': 'ALPHA_CHECK', 'page': 'page_alpha', 'area': (1, 2, 3, 4), 'sim': 0.55,
+         'flag': 'drift', 'in_waiting_set': True},
+        {'name': 'BETA_CHECK', 'page': 'page_beta', 'area': (5, 6, 7, 8), 'sim': 0.72,
+         'flag': 'drift', 'in_waiting_set': True},
+    ],
+    'confirm_popup': {'found': False, 'text': '', 'click_point': None},
+}
+acts = decide(fake_findings, [])
+check('ambiguous frame extracts nothing',
+      all(a.get('status', '').startswith('skipped: ambiguous') for a in acts),
+      f'{acts}')
+check('single-drift frame still extracts',
+      any(a['type'] == 'extract_template' and 'status' not in a
+          for a in decide({'page_checks': [
+              {'name': 'ALPHA_CHECK', 'page': 'page_alpha', 'area': (1, 2, 3, 4), 'sim': 0.55,
+               'flag': 'drift', 'in_waiting_set': True}],
+              'confirm_popup': {'found': False, 'text': '', 'click_point': None}}, [])),
+      'single drift should propose extraction')
+
 print()
 print(f'RESULT: {PASS} passed, {FAIL} failed')
 raise SystemExit(1 if FAIL else 0)
