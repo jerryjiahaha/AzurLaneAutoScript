@@ -42,14 +42,24 @@ THRESHOLD_CLEAR = _env_float('ALAS_DEBUG_CLEAR', 0.15)
 # every frame-count crossing of THRESHOLD_STAGE.
 MIN_STAGE_TIME = _env_float('ALAS_DEBUG_MIN_STAGE_TIME', 2.5)
 
-# Screenshot cadence while a candidate is staged: the higher the probability the
-# faster, down to FAST_INTERVAL (the user-requested 0.2s floor).
-MID_INTERVAL = _env_float('ALAS_DEBUG_MID_INTERVAL', 0.25)
+# Fastest screenshot interval (the user-requested 0.2s floor), used while the
+# screen is changing, while the flow is interacting, and during the freeze-onset
+# window (probability staged and the screen static for less than STATIC_MID_TIME).
 FAST_INTERVAL = _env_float('ALAS_DEBUG_INTERVAL', 0.2)
-FAST_INTERVAL_P = _env_float('ALAS_DEBUG_FAST_P', 0.7)
 
 # Per-identical-frame probability: p = 1 - STREAK_DECAY ** streak.
 STREAK_DECAY = _env_float('ALAS_DEBUG_DECAY', 0.85)
+TIME_UNIT = _env_float('ALAS_DEBUG_TIME_UNIT', 1.0)  # seconds per decay step
+
+# Adaptive screenshot cadence (long-term monitoring scheme): fast while the
+# screen is changing or the flow is interacting, decaying to a heartbeat while
+# the screen stays static, with a fast capture window while a stuck is forming.
+ACTIVITY_WINDOW = _env_float('ALAS_DEBUG_ACTIVITY_WINDOW', 2.0)      # s since last click
+STATIC_MID_TIME = _env_float('ALAS_DEBUG_STATIC_MID', 5.0)           # t_same -> MID interval
+STATIC_SLOW_TIME = _env_float('ALAS_DEBUG_STATIC_SLOW', 20.0)        # t_same -> SLOW interval
+STATIC_MID_INTERVAL = _env_float('ALAS_DEBUG_STATIC_MID_INTERVAL', 0.5)
+STATIC_SLOW_INTERVAL = _env_float('ALAS_DEBUG_STATIC_SLOW_INTERVAL', 1.0)
+HEARTBEAT_INTERVAL = _env_float('ALAS_DEBUG_HEARTBEAT', 2.0)        # t_same >= STATIC_SLOW_TIME
 
 # Repeated-click signal: the same button clicked >= CLICK_REPEAT_LIMIT times
 # pushes probability to at least CLICK_REPEAT_P (GameTooManyClick precursor).

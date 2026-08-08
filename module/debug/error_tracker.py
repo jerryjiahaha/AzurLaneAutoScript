@@ -98,8 +98,8 @@ class ErrorTracker:
         self._last_button = None
         self._click_count = 0
         self._same_since = None
-        self._interval_forced = False
-        self._saved_limit = None
+        self._last_activity = None
+        self._flow_limit = 0.3
 
     # ------------------------------------------------------------------ signals
 
@@ -111,17 +111,17 @@ class ErrorTracker:
         frame_hash = _frame_hash(image)
         now = time.time()
         if self._last_hash is not None and _frames_same(frame_hash, self._last_hash):
-            self.streak += 1
             if self._same_since is None:
                 self._same_since = now
+            t_same = now - self._same_since
             self.probability = max(
-                self.probability, 1 - settings.STREAK_DECAY ** self.streak)
+                self.probability, 1 - settings.STREAK_DECAY ** (t_same / settings.TIME_UNIT))
         else:
-            self.streak = 0
             self._same_since = None
             self.probability *= 0.25
         self._last_hash = frame_hash
         self._manage(device)
+        self._apply_cadence(device)
         if self.candidate is not None:
             self.candidate.add_frame(image)
 
@@ -131,6 +131,7 @@ class ErrorTracker:
         if not self.enabled:
             return
         name = str(button)
+        self._last_activity = time.time()
         if name == self._last_button:
             self._click_count += 1
         else:
@@ -145,18 +146,24 @@ class ErrorTracker:
             return
         self.probability = 1.0
 
+    def on_interval_set(self, limit):
+        """The flow explicitly set the screenshot interval (e.g. combat 1.0s).
+        The tracker never slows below a deliberately slow flow interval."""
+        self._flow_limit = float(limit)
+
     def reset(self, device=None):
         """Full reset: drop any candidate dir and restore the screenshot
         cadence. Used by unit tests and after a false alarm."""
         self.probability = 0.0
-        self.streak = 0
         self._last_hash = None
         self._same_since = None
         self._click_count = 0
+        self._last_activity = None
+        self._flow_limit = 0.3
         if self.candidate is not None:
             self.candidate.release()
             self.candidate = None
-        self._restore_interval(device)
+        self._apply_cadence(device)
 
     # ------------------------------------------------------------ case staging
 
@@ -171,37 +178,42 @@ class ErrorTracker:
         elif self.candidate is not None and p < settings.THRESHOLD_CLEAR:
             self.candidate.release()
             self.candidate = None
-            self._restore_interval(device)
-        if self.candidate is not None:
-            # Re-evaluate cadence on every frame so the interval escalates with
-            # the probability (0.25s -> 0.2s) instead of freezing at stage time.
-            self._force_interval(device)
 
     def _target_interval(self):
-        if self.probability >= settings.FAST_INTERVAL_P:
-            return settings.FAST_INTERVAL
-        return settings.MID_INTERVAL
+        """Adaptive cadence target (seconds between screenshots).
 
-    def _force_interval(self, device=None):
+        Fast while the screen is changing or the flow is interacting; decays to
+        a heartbeat while the screen stays static; a fast capture window while
+        a stuck is forming (probability high, freeze fresh). Never slower than
+        a deliberately slow flow interval (e.g. combat 1.0s)."""
+        now = time.time()
+        t_same = (now - self._same_since) if self._same_since is not None else 0.0
+        if self._last_activity is not None and (now - self._last_activity) <= settings.ACTIVITY_WINDOW:
+            interval = settings.FAST_INTERVAL
+        elif t_same < 1.0:
+            interval = settings.FAST_INTERVAL
+        elif t_same < settings.STATIC_MID_TIME:
+            interval = settings.STATIC_MID_INTERVAL
+        elif t_same < settings.STATIC_SLOW_TIME:
+            interval = settings.STATIC_SLOW_INTERVAL
+        else:
+            interval = settings.HEARTBEAT_INTERVAL
+        # Freeze-onset window: probability staged and the freeze is still fresh,
+        # capture at max cadence; the evidence decays to a heartbeat afterwards.
+        if self.probability >= settings.THRESHOLD_STAGE and t_same < settings.STATIC_MID_TIME:
+            interval = min(interval, settings.FAST_INTERVAL)
+        cap = self._flow_limit if self._flow_limit > 0.3 else settings.HEARTBEAT_INTERVAL
+        return min(interval, cap)
+
+    def _apply_cadence(self, device=None):
         if device is None:
             return
         timer = getattr(device, '_screenshot_interval', None)
         if timer is None:
             return
-        if not self._interval_forced:
-            self._saved_limit = timer.limit
-            self._interval_forced = True
-        timer.limit = min(timer.limit, self._target_interval())
-
-    def _restore_interval(self, device=None):
-        if not self._interval_forced:
-            return
-        if device is not None:
-            timer = getattr(device, '_screenshot_interval', None)
-            if timer is not None and self._saved_limit is not None:
-                timer.limit = self._saved_limit
-        self._interval_forced = False
-        self._saved_limit = None
+        target = self._target_interval()
+        if timer.limit != target:
+            timer.limit = target
 
     # ---------------------------------------------------------------- finalize
 
@@ -216,7 +228,6 @@ class ErrorTracker:
             return 0
         moved = self.candidate.move_into(case_dir)
         self.candidate = None
-        self._restore_interval()
         if moved:
             logger.info(f'[Debug] {moved} staged frames moved into {case_dir}')
         return moved

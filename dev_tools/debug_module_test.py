@@ -61,12 +61,12 @@ identical = rng_frame(7)
 for _ in range(12):
     tracker.on_screenshot(identical, device=dev)
     time.sleep(0.3)  # realistic cadence; staging requires >= MIN_STAGE_TIME static
-check('p rises after 12 identical frames', tracker.probability >= 0.7,
+check('p rises with static time', tracker.probability >= settings.THRESHOLD_STAGE,
       f'p={tracker.probability:.3f}')
 check('candidate staged', tracker.candidate is not None)
 check('candidate frames saved (staged after 2.5s static)', 1 <= tracker.candidate.frame_count <= 4,
       f'count={tracker.candidate.frame_count}')
-check('interval escalates to 0.2 at high p', dev._screenshot_interval.limit <= 0.2,
+check('freeze-onset window forces 0.2', dev._screenshot_interval.limit <= 0.2,
       f'limit={dev._screenshot_interval.limit}')
 cand_path = tracker.candidate.path
 check('candidate dir exists', os.path.isdir(cand_path))
@@ -81,8 +81,6 @@ check('p decays below clear', tracker.probability < settings.THRESHOLD_CLEAR,
       f'p={tracker.probability:.3f}')
 check('candidate dropped after false alarm', tracker.candidate is None)
 check('candidate dir deleted', not os.path.isdir(cand_path))
-check('interval restored', dev._screenshot_interval.limit == 0.3,
-      f'limit={dev._screenshot_interval.limit}')
 
 # click repeat signal
 for _ in range(settings.CLICK_REPEAT_LIMIT):
@@ -121,8 +119,43 @@ for cycle in range(4):
         time.sleep(0.3)
 check('alternating screen never stages', tracker3.candidate is None,
       f'p={tracker3.probability:.3f} candidate={tracker3.candidate}')
-check('interval never forced', dev3._screenshot_interval.limit == 0.3,
-      f'limit={dev3._screenshot_interval.limit}')
+
+# Part A3: adaptive cadence - static decay, activity speedup, flow-limit cap
+print('=== Part A3: adaptive screenshot cadence ===')
+tracker4 = ErrorTracker()
+dev4 = StubDevice()
+static = rng_frame(9)
+for i in range(9):  # 9 x 3s = 27s static -> heartbeat
+    tracker4.on_screenshot(static, device=dev4)
+    time.sleep(3)
+check('long static decays to heartbeat', dev4._screenshot_interval.limit >= 1.9,
+      f'limit={dev4._screenshot_interval.limit}')
+check('static probability near 1', tracker4.probability >= 0.95,
+      f'p={tracker4.probability:.3f}')
+tracker4.reset(device=dev4)
+
+# activity keeps cadence fast even on an identical screen
+dev5 = StubDevice()
+tracker5 = ErrorTracker()
+for _ in range(3):
+    tracker5.on_screenshot(static, device=dev5)
+    time.sleep(0.3)
+tracker5.on_click('ACTIVE_BUTTON')
+tracker5.on_screenshot(static, device=dev5)
+check('recent click keeps fast cadence', dev5._screenshot_interval.limit <= 0.25,
+      f'limit={dev5._screenshot_interval.limit}')
+tracker5.reset(device=dev5)
+
+# combat-style flow limit (1.0s) caps the heartbeat slowdown
+dev6 = StubDevice()
+tracker6 = ErrorTracker()
+tracker6.on_interval_set(1.0)
+for i in range(9):
+    tracker6.on_screenshot(static, device=dev6)
+    time.sleep(3)
+check('flow limit caps static slowdown', dev6._screenshot_interval.limit <= 1.0 + 1e-6,
+      f'limit={dev6._screenshot_interval.limit}')
+tracker6.reset(device=dev6)
 
 # ---------------------------------------------------------------- Part B: agent
 
@@ -264,7 +297,7 @@ for f in sorted(os.listdir('log/error/1786120299439')):
     if f.endswith('.png'):
         im = cv2.imread(os.path.join('log/error/1786120299439', f))
         pq_frames.append(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
-for i in range(18):
+for i in range(30):
     tracker2.on_screenshot(pq_frames[i % len(pq_frames)], device=dev2)
     time.sleep(0.3)
 check('real animated frames raise p', tracker2.probability >= 0.7,
@@ -279,7 +312,7 @@ for i in range(4):
 check('real screen change clears candidate', tracker2.candidate is None)
 
 # re-stage, then simulate the formal error path
-for _ in range(18):
+for _ in range(30):
     tracker2.on_screenshot(pq_frames[0], device=dev2)
     time.sleep(0.3)
 tracker2.on_stuck_reached()

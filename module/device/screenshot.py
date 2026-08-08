@@ -236,6 +236,7 @@ class Screenshot(Adb, WSA, DroidCast, AScreenCap, Scrcpy, NemuIpc, LDOpenGL):
         if interval != self._screenshot_interval.limit:
             logger.info(f'Screenshot interval set to {interval}s')
             self._screenshot_interval.limit = interval
+        self.error_tracker.on_interval_set(interval)
 
     def image_show(self, image=None):
         if image is None:
