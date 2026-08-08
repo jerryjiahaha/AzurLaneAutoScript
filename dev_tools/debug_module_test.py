@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 # Repo root on sys.path so `module.*` imports work from dev_tools/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -59,21 +60,23 @@ dev = StubDevice()
 identical = rng_frame(7)
 for _ in range(12):
     tracker.on_screenshot(identical, device=dev)
+    time.sleep(0.3)  # realistic cadence; staging requires >= MIN_STAGE_TIME static
 check('p rises after 12 identical frames', tracker.probability >= 0.7,
       f'p={tracker.probability:.3f}')
 check('candidate staged', tracker.candidate is not None)
-check('candidate frames saved (staged at p>=0.35)', tracker.candidate.frame_count == 9,
+check('candidate frames saved (staged after 2.5s static)', 1 <= tracker.candidate.frame_count <= 4,
       f'count={tracker.candidate.frame_count}')
 check('interval escalates to 0.2 at high p', dev._screenshot_interval.limit <= 0.2,
       f'limit={dev._screenshot_interval.limit}')
 cand_path = tracker.candidate.path
 check('candidate dir exists', os.path.isdir(cand_path))
 check('candidate dir has pngs',
-      len([f for f in os.listdir(cand_path) if f.endswith('.png')]) == 9)
+      1 <= len([f for f in os.listdir(cand_path) if f.endswith('.png')]) <= 4)
 
 # changed frames -> probability decays, candidate deleted
 for i in range(4):
     tracker.on_screenshot(rng_frame(100 + i), device=dev)
+    time.sleep(0.3)
 check('p decays below clear', tracker.probability < settings.THRESHOLD_CLEAR,
       f'p={tracker.probability:.3f}')
 check('candidate dropped after false alarm', tracker.candidate is None)
@@ -93,14 +96,33 @@ check('stuck reached sets p=1', tracker.probability == 1.0)
 
 # finalize moves staged frames into a case dir
 tracker.reset(device=dev)
-for _ in range(5):
+for _ in range(14):
     tracker.on_screenshot(identical, device=dev)
+    time.sleep(0.3)
 case_dir = tempfile.mkdtemp(prefix='debug_case_')
 moved = tracker.finalize(case_dir)
-check('finalize moves staged frames', 0 < moved <= 5 and tracker.candidate is None, f'moved={moved}')
+check('finalize moves staged frames', 0 < moved <= 14 and tracker.candidate is None, f'moved={moved}')
 progressive = [f for f in os.listdir(case_dir) if f.startswith('progressive_')]
 check('case dir has progressive frames', len(progressive) == moved, f'{len(progressive)} vs {moved}')
 tracker.reset(device=dev)
+
+# alternating screen (states held < MIN_STAGE_TIME) must NOT churn stage/clear
+print('=== Part A2: no churn on alternating screens ===')
+tracker3 = ErrorTracker()
+dev3 = StubDevice()
+frame_a = rng_frame(7)
+frame_b = rng_frame(8)
+for cycle in range(4):
+    for _ in range(3):
+        tracker3.on_screenshot(frame_a, device=dev3)
+        time.sleep(0.3)
+    for _ in range(3):
+        tracker3.on_screenshot(frame_b, device=dev3)
+        time.sleep(0.3)
+check('alternating screen never stages', tracker3.candidate is None,
+      f'p={tracker3.probability:.3f} candidate={tracker3.candidate}')
+check('interval never forced', dev3._screenshot_interval.limit == 0.3,
+      f'limit={dev3._screenshot_interval.limit}')
 
 # ---------------------------------------------------------------- Part B: agent
 
@@ -244,6 +266,7 @@ for f in sorted(os.listdir('log/error/1786120299439')):
         pq_frames.append(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
 for i in range(18):
     tracker2.on_screenshot(pq_frames[i % len(pq_frames)], device=dev2)
+    time.sleep(0.3)
 check('real animated frames raise p', tracker2.probability >= 0.7,
       f'p={tracker2.probability:.3f}')
 check('candidate staged on real frames', tracker2.candidate is not None)
@@ -252,11 +275,13 @@ check('candidate staged on real frames', tracker2.candidate is not None)
 # *distinct* frames: repeated identical frames legitimately re-raise p.
 for i in range(4):
     tracker2.on_screenshot(rng_frame(500 + i), device=dev2)
+    time.sleep(0.3)
 check('real screen change clears candidate', tracker2.candidate is None)
 
 # re-stage, then simulate the formal error path
 for _ in range(18):
     tracker2.on_screenshot(pq_frames[0], device=dev2)
+    time.sleep(0.3)
 tracker2.on_stuck_reached()
 check('stuck reached confirms', tracker2.probability == 1.0)
 case = tempfile.mkdtemp(prefix='e2e_')  # stands in for log/error/<ts>

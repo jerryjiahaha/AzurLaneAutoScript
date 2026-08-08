@@ -97,6 +97,7 @@ class ErrorTracker:
         self._last_hash = None
         self._last_button = None
         self._click_count = 0
+        self._same_since = None
         self._interval_forced = False
         self._saved_limit = None
 
@@ -108,12 +109,16 @@ class ErrorTracker:
         if not self.enabled or image is None:
             return
         frame_hash = _frame_hash(image)
+        now = time.time()
         if self._last_hash is not None and _frames_same(frame_hash, self._last_hash):
             self.streak += 1
+            if self._same_since is None:
+                self._same_since = now
             self.probability = max(
                 self.probability, 1 - settings.STREAK_DECAY ** self.streak)
         else:
             self.streak = 0
+            self._same_since = None
             self.probability *= 0.25
         self._last_hash = frame_hash
         self._manage(device)
@@ -146,6 +151,7 @@ class ErrorTracker:
         self.probability = 0.0
         self.streak = 0
         self._last_hash = None
+        self._same_since = None
         self._click_count = 0
         if self.candidate is not None:
             self.candidate.release()
@@ -156,13 +162,17 @@ class ErrorTracker:
 
     def _manage(self, device=None):
         p = self.probability
-        if p >= settings.THRESHOLD_STAGE and self.candidate is None:
+        static_since = self._same_since
+        static_time = (time.time() - static_since) if static_since is not None else 0.0
+        if (p >= settings.THRESHOLD_STAGE
+                and static_time >= settings.MIN_STAGE_TIME
+                and self.candidate is None):
             self.candidate = CandidateCase()
         elif self.candidate is not None and p < settings.THRESHOLD_CLEAR:
             self.candidate.release()
             self.candidate = None
             self._restore_interval(device)
-        if self.candidate is not None and p >= settings.THRESHOLD_STAGE:
+        if self.candidate is not None:
             # Re-evaluate cadence on every frame so the interval escalates with
             # the probability (0.25s -> 0.2s) instead of freezing at stage time.
             self._force_interval(device)

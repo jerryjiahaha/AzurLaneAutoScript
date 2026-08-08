@@ -36,6 +36,12 @@ DEBUG_ENABLED = _env_bool('ALAS_DEBUG', True)
 THRESHOLD_STAGE = _env_float('ALAS_DEBUG_STAGE', 0.35)
 THRESHOLD_CLEAR = _env_float('ALAS_DEBUG_CLEAR', 0.15)
 
+# A candidate is only staged after the screen has been static for at least this
+# long (wall clock). Alternating/animated screens (highlight pulses, HP bars)
+# can hold a state for ~1s, which would otherwise churn stage/clear cycles on
+# every frame-count crossing of THRESHOLD_STAGE.
+MIN_STAGE_TIME = _env_float('ALAS_DEBUG_MIN_STAGE_TIME', 2.5)
+
 # Screenshot cadence while a candidate is staged: the higher the probability the
 # faster, down to FAST_INTERVAL (the user-requested 0.2s floor).
 MID_INTERVAL = _env_float('ALAS_DEBUG_MID_INTERVAL', 0.25)
