@@ -52,7 +52,9 @@ def parse_error(log_text):
     lines = log_text.splitlines()
     for index, line in enumerate(lines):
         if 'ERROR' in line:
-            m = re.search(r'(\w+Error):?\s*(.*)', line)
+            # ALAS errors are logged as <ClassName>: <message>; class names end in
+            # Error, Timeout, or Exception (e.g. AdbTimeout, RuntimeError).
+            m = re.search(r'(\w+(?:Error|Timeout|Exception)):?\s*(.*)', line)
             if m:
                 error['type'] = m.group(1)
                 error['message'] = m.group(2).strip()
