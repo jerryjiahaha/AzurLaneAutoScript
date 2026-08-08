@@ -286,6 +286,12 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
             # reset QUIT timer to avoid duplicate QUIT clicks canceling QUIT_RECONFIRM
             self.interval_reset(QUIT)
             return True
+        # Themed retreat-confirm popup (本当に撤退しますか + blue 確定 button): the
+        # QUIT_RECONFIRM template does not match it (live screen: sim 0.446), so
+        # OCR-find the confirm button like handle_popup_confirm does.
+        if self.handle_popup_confirm_ocr('QUIT_RECONFIRM'):
+            self.interval_reset(QUIT)
+            return True
         return False
 
     def ensure_combat_oil_loaded(self):
