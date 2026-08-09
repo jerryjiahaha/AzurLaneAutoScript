@@ -26,7 +26,11 @@ from module.ui.assets import BACK_ARROW, EXERCISE_CHECK, MUNITIONS_CHECK
 QUIT_TEXT_BY_SERVER = {
     'cn': ['退出战斗', '退出', '撤退'],
     'en': ['GIVEUP', 'GIVE UP', 'GIVE'],
-    'jp': ['戦闘中止', '中止'],
+    # Single characters are kept because cnocr sometimes misreads 止 as ‖/二
+    # at 720p (live exercise captures), which would miss the whole word match
+    # and leave the retreat un-clicked. The quit area only contains the pause
+    # menu buttons, so 戦/中/止 appearing there is the quit button.
+    'jp': ['戦闘中止', '中止', '戦', '中', '止'],
     'tw': ['退出战斗', '退出', '撤退'],
 }
 
