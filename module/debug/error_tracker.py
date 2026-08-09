@@ -106,6 +106,10 @@ class TaskSession:
         logger.info(f'[Debug] Session archive started: {self.path}')
 
     def _save(self, image, filename):
+        if not os.path.isdir(self.path):
+            # The dir may have been cleaned externally while the session is
+            # active; recreate it so the capture never crashes the task.
+            os.makedirs(self.path, exist_ok=True)
         ok, buf = cv2.imencode(
             '.jpg', cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
             [int(cv2.IMWRITE_JPEG_QUALITY), settings.SESSION_JPEG_QUALITY])
