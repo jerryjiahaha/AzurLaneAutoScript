@@ -9,9 +9,17 @@ from module.base.utils import *
 from module.config.server import VALID_SERVER
 from module.logger import logger
 
+# Phase-correlation fallback constants for rendering-style drift (theme /
+# hi-res downscale). CCOEFF drops into this band when the element renders
+# differently; Fourier phase correlation is amplitude-insensitive and
+# translation-robust. Verified on 4 drifted check templates: true 0.82-0.96,
+# unrelated screens <= 0.28 (see dev_tools/matching_research.md).
+PHASE_FALLBACK_FLOOR = 0.5
+PHASE_FALLBACK_THRESHOLD = 0.7
+
 
 class Button(Resource):
-    def __init__(self, area, color, button, file=None, name=None):
+    def __init__(self, area, color, button, file=None, name=None, phase_fallback=False):
         """Initialize a Button instance.
 
         Args:
@@ -22,6 +30,8 @@ class Button(Resource):
             button (dict[tuple], tuple): Area to be click if button appears on the image.
                             (upper_left_x, upper_left_y, bottom_right_x, bottom_right_y)
                             If tuple is empty, this object can be use as a checker.
+            phase_fallback (bool): If True, verify matches that land in the CCOEFF
+                            drift band via phase correlation (rendering-style drift).
         Examples:
             BATTLE_PREPARATION = Button(
                 area=(1562, 908, 1864, 1003),
@@ -34,6 +44,7 @@ class Button(Resource):
         self.raw_button = button
         self.raw_file = file
         self.raw_name = name
+        self.phase_fallback = phase_fallback
 
         self._button_offset = None
         self._match_init = False
@@ -233,7 +244,9 @@ class Button(Resource):
             res = cv2.matchTemplate(self.image, image, cv2.TM_CCOEFF_NORMED)
             _, sim, _, point = cv2.minMaxLoc(res)
             self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
-            return sim > similarity
+            if sim > similarity:
+                return True
+            return self._phase_fallback(image, sim, point, similarity)
 
     def match_binary(self, image, offset=30, similarity=0.85):
         """Detects button by template matching. To Some button, its location may not be static.
@@ -320,7 +333,45 @@ class Button(Resource):
             res = cv2.matchTemplate(self.image_luma, image_luma, cv2.TM_CCOEFF_NORMED)
             _, sim, _, point = cv2.minMaxLoc(res)
             self._button_offset = area_offset(self._button, offset[:2] + np.array(point))
-            return sim > similarity
+            if sim > similarity:
+                return True
+            return self._phase_fallback(image_luma, sim, point, similarity)
+
+    def _phase_fallback(self, image, sim, point, similarity):
+        """Verify a drift-band CCOEFF match via Fourier phase correlation.
+
+        Rendering-style drift (custom theme / hi-res downscale) drops true matches
+        into the drift band below the similarity threshold. Phase correlation
+        ignores amplitude differences and tolerates sub-pixel misalignment, so a
+        present element scores high (>= PHASE_FALLBACK_THRESHOLD) while unrelated
+        content stays low.
+
+        Args:
+            image (np.ndarray): Search-area crop the match ran on (RGB or luma).
+            sim (float): CCOEFF similarity at the best match.
+            point (np.ndarray): Best-match top-left within ``image``.
+            similarity (float): The caller's match threshold.
+
+        Returns:
+            bool: If the phase correlation accepts the match.
+        """
+        if not self.phase_fallback:
+            return False
+        if not PHASE_FALLBACK_FLOOR <= sim <= similarity:
+            return False
+        self.ensure_luma_template()
+        if image.ndim == 3:
+            image = rgb2luma(image)
+        th, tw = self.image_luma.shape[:2]
+        region = (int(point[0]), int(point[1]), int(point[0] + tw), int(point[1] + th))
+        patch = crop(image, region, copy=False)
+        _, response = cv2.phaseCorrelate(
+            patch.astype(np.float32), self.image_luma.astype(np.float32))
+        if response > PHASE_FALLBACK_THRESHOLD:
+            logger.info(f'Phase fallback accepted {self.name} ' +
+                        f'(cc={sim:.3f}, phase={response:.3f})')
+            return True
+        return False
 
     def match_template_color(self, image, offset=(20, 20), similarity=0.85, threshold=30):
         """
