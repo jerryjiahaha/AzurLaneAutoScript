@@ -65,8 +65,21 @@ Findings:
   (0.18-0.20) does not cleanly separate. 60x slower than matchTemplate.
 - "both directions" adds nothing for equal-size regions (symmetric metrics).
 
-Follow-up if adopted: integration sketch = crop the check area (known position for
-check-type templates), phaseCorrelate the crop vs template; the shift output gives
-the button's true offset (usable for click coordinates too — may help the
-ENHANCE_CONFIRM click-landing class). Sliding full-screen detection still needs
-coarse CCOEFF localization first. NOT implemented — research result only.
+
+## ADOPTED (2026-08-11, commit 18d0c36)
+
+Phase fallback implemented in `Button.match` and `Button.match_luma`:
+- `Button(..., phase_fallback=True)` opts in; CCOEFF matches in the drift band
+  (floor 0.5 .. similarity) are re-verified with `cv2.phaseCorrelate` on the
+  luma crop at the best-match point; accepted when response > 0.7.
+- Opted in: PRIVATE_QUARTERS_CHECK, MUNITIONS_CHECK, PRIVATE_QUARTERS_SHOP_CHECK,
+  DAILY_SKIP (the 4 known drifters). Future drifters: set the flag (or plan C).
+- `appear(offset!=0)` routes to `Button.match` (COLOR) — both match and
+  match_luma carry the fallback; the runtime RGB cc (0.754) -> luma phase 0.959
+  verified through the real path.
+- Harness: dev_tools/phase_fallback_test.py (true x {match, match_luma} accepted,
+  current assets fast-path, 12 false cells rejected).
+- The shift output (sub-pixel alignment) is NOT yet used for click coordinates;
+  possible future improvement for the ENHANCE_CONFIRM click-landing class.
+- Plan C (auto-detect drift band, flag re-extraction) remains the fallback if
+  per-asset refresh keeps recurring.
