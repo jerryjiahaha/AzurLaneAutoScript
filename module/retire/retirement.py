@@ -474,8 +474,9 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
                     logger.warning('No ship retired, trying to reset quick retire settings to "keep_limit_break"')
                     self.quick_retire_setting_set(filter_5='keep_limit_break')
                     total = self.retire_ships_one_click()
-                if not total and self.config.OneClickRetire_KeepLimitBreak == 'do_not_keep':
-                    logger.warning('No ship retired, trying to reset quick retire settings to "all"')
+                if not total:
+                    logger.warning('No ship retired, trying to reset quick retire settings to "all" as the last resort; '
+                                   'this will also retire duplicate ships needed for max limit break')
                     self.quick_retire_setting_set('all')
                     total = self.retire_ships_one_click()
             total += self.retire_gems_farming_flagships(keep_one=total > 0)
@@ -483,6 +484,9 @@ class Retirement(Enhancement, QuickRetireSettingHandler):
                 logger.critical('No ship retired')
                 logger.critical('Please configure your "Quick Retire Options" in game, '
                                 'make sure it can select ships to retire')
+                logger.critical('The quick retire filter (KeepLimitBreak + R/E/N priorities) matched no ship; '
+                                'to retire more, set OneClickRetire.KeepLimitBreak to "do_not_keep" or '
+                                'adjust "Prioritize Rarity" in the in-game quick retire settings')
                 raise RequestHumanTakeover
         elif mode == 'old_retire':
             self.handle_dock_cards_loading()
