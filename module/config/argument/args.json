@@ -196,6 +196,14 @@
       "ScreenshotLength": {
         "type": "input",
         "value": 1
+      },
+      "AutoRestart": {
+        "type": "checkbox",
+        "value": true
+      },
+      "AutoRestartDelay": {
+        "type": "input",
+        "value": 600
       }
     },
     "Optimization": {
@@ -219,6 +227,20 @@
           "goto_main",
           "close_game"
         ]
+      }
+    },
+    "Sleep": {
+      "SleepEnable": {
+        "type": "checkbox",
+        "value": false,
+        "option": [
+          true,
+          false
+        ]
+      },
+      "SleepTime": {
+        "type": "input",
+        "value": "02:00-08:00"
       }
     },
     "DropRecord": {
@@ -6691,6 +6713,11 @@
       "DoMajorCommission": {
         "type": "checkbox",
         "value": false
+      },
+      "RandomDelay": {
+        "type": "input",
+        "value": "200-1200",
+        "display": "hide"
       }
     },
     "Storage": {
