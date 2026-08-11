@@ -12,4 +12,34 @@ REWARD_2 = Button(area={'cn': (438, 420, 497, 447), 'en': (403, 416, 504, 432), 
 SKILL_CONFIRM = Button(area={'cn': (575, 563, 705, 594), 'en': (600, 558, 681, 581), 'jp': (576, 563, 705, 594), 'tw': (577, 563, 704, 593)}, color={'cn': (147, 177, 216), 'en': (167, 191, 223), 'jp': (136, 170, 213), 'tw': (161, 187, 220)}, button={'cn': (575, 563, 705, 594), 'en': (600, 558, 681, 581), 'jp': (576, 563, 705, 594), 'tw': (577, 563, 704, 593)}, file={'cn': './assets/cn/tactical/SKILL_CONFIRM.png', 'en': './assets/en/tactical/SKILL_CONFIRM.png', 'jp': './assets/jp/tactical/SKILL_CONFIRM.png', 'tw': './assets/tw/tactical/SKILL_CONFIRM.png'})
 TACTICAL_CLASS_CANCEL = Button(area={'cn': (818, 591, 990, 647), 'en': (836, 591, 973, 639), 'jp': (840, 606, 969, 637), 'tw': (819, 590, 989, 647)}, color={'cn': (153, 154, 154), 'en': (163, 164, 164), 'jp': (175, 176, 176), 'tw': (152, 153, 154)}, button={'cn': (818, 591, 990, 647), 'en': (836, 591, 973, 639), 'jp': (840, 606, 969, 637), 'tw': (819, 590, 989, 647)}, file={'cn': './assets/cn/tactical/TACTICAL_CLASS_CANCEL.png', 'en': './assets/en/tactical/TACTICAL_CLASS_CANCEL.png', 'jp': './assets/jp/tactical/TACTICAL_CLASS_CANCEL.png', 'tw': './assets/tw/tactical/TACTICAL_CLASS_CANCEL.png'})
 TACTICAL_CLASS_START = Button(area={'cn': (1024, 590, 1197, 648), 'en': (1045, 592, 1176, 640), 'jp': (1046, 606, 1176, 637), 'tw': (1026, 590, 1196, 647)}, color={'cn': (96, 139, 194), 'en': (95, 137, 190), 'jp': (132, 165, 208), 'tw': (101, 143, 196)}, button={'cn': (1024, 590, 1197, 648), 'en': (1045, 592, 1176, 640), 'jp': (1046, 606, 1176, 637), 'tw': (1026, 590, 1196, 647)}, file={'cn': './assets/cn/tactical/TACTICAL_CLASS_START.png', 'en': './assets/en/tactical/TACTICAL_CLASS_START.png', 'jp': './assets/jp/tactical/TACTICAL_CLASS_START.png', 'tw': './assets/tw/tactical/TACTICAL_CLASS_START.png'})
+TACTICAL_CLASS_CONFIRM = Button(
+    area={'cn': (860, 188, 920, 214), 'en': (860, 188, 920, 214), 'jp': (860, 188, 920, 214), 'tw': (860, 188, 920, 214)},
+    color={}, button={'cn': (860, 188, 920, 214), 'en': (860, 188, 920, 214), 'jp': (860, 188, 920, 214), 'tw': (860, 188, 920, 214)},
+    file={'cn': './assets/jp/tactical/TACTICAL_CLASS_CONFIRM.png', 'en': './assets/jp/tactical/TACTICAL_CLASS_CONFIRM.png',
+          'jp': './assets/jp/tactical/TACTICAL_CLASS_CONFIRM.png', 'tw': './assets/jp/tactical/TACTICAL_CLASS_CONFIRM.png'},
+)
+TACTICAL_SKILL_START = Button(
+    area={'cn': (552, 549, 728, 609), 'en': (552, 549, 728, 609), 'jp': (552, 549, 728, 609), 'tw': (552, 549, 728, 609)},
+    color={}, button={'cn': (552, 549, 728, 609), 'en': (552, 549, 728, 609), 'jp': (552, 549, 728, 609), 'tw': (552, 549, 728, 609)},
+    file={'cn': './assets/jp/tactical/TACTICAL_SKILL_START.png', 'en': './assets/jp/tactical/TACTICAL_SKILL_START.png',
+          'jp': './assets/jp/tactical/TACTICAL_SKILL_START.png', 'tw': './assets/jp/tactical/TACTICAL_SKILL_START.png'},
+)
+TACTICAL_START_CONFIRM = Button(
+    area={'cn': (400, 280, 850, 460), 'en': (400, 280, 850, 460), 'jp': (400, 280, 850, 460), 'tw': (400, 280, 850, 460)},
+    color={}, button={'cn': (680, 460, 950, 530), 'en': (680, 460, 950, 530), 'jp': (680, 460, 950, 530), 'tw': (680, 460, 950, 530)},
+    file={'cn': './assets/jp/tactical/TACTICAL_START_CONFIRM.png', 'en': './assets/jp/tactical/TACTICAL_START_CONFIRM.png',
+          'jp': './assets/jp/tactical/TACTICAL_START_CONFIRM.png', 'tw': './assets/jp/tactical/TACTICAL_START_CONFIRM.png'},
+)
+TACTICAL_CLASS_START_CANCEL = Button(
+    area={'cn': (765, 188, 850, 214), 'en': (765, 188, 850, 214), 'jp': (765, 188, 850, 214), 'tw': (765, 188, 850, 214)},
+    color={}, button={'cn': (765, 188, 850, 214), 'en': (765, 188, 850, 214), 'jp': (765, 188, 850, 214), 'tw': (765, 188, 850, 214)},
+    file={'cn': './assets/jp/tactical/TACTICAL_CLASS_START_CANCEL.png', 'en': './assets/jp/tactical/TACTICAL_CLASS_START_CANCEL.png',
+          'jp': './assets/jp/tactical/TACTICAL_CLASS_START_CANCEL.png', 'tw': './assets/jp/tactical/TACTICAL_CLASS_START_CANCEL.png'},
+)
+TACTICAL_CLASS_SETTLE = Button(
+    area={'cn': (703, 482, 877, 553), 'en': (703, 482, 877, 553), 'jp': (703, 482, 877, 553), 'tw': (703, 482, 877, 553)},
+    color={}, button={'cn': (703, 482, 877, 553), 'en': (703, 482, 877, 553), 'jp': (703, 482, 877, 553), 'tw': (703, 482, 877, 553)},
+    file={'cn': './assets/jp/tactical/TACTICAL_CLASS_SETTLE.png', 'en': './assets/jp/tactical/TACTICAL_CLASS_SETTLE.png',
+          'jp': './assets/jp/tactical/TACTICAL_CLASS_SETTLE.png', 'tw': './assets/jp/tactical/TACTICAL_CLASS_SETTLE.png'},
+)
 TACTICAL_META = Button(area={'cn': (571, 553, 710, 597), 'en': (584, 559, 697, 586), 'jp': (571, 555, 709, 593), 'tw': (571, 553, 710, 597)}, color={'cn': (175, 176, 178), 'en': (198, 199, 201), 'jp': (182, 183, 184), 'tw': (175, 176, 178)}, button={'cn': (571, 553, 710, 597), 'en': (584, 559, 697, 586), 'jp': (571, 555, 709, 593), 'tw': (571, 553, 710, 597)}, file={'cn': './assets/cn/tactical/TACTICAL_META.png', 'en': './assets/en/tactical/TACTICAL_META.png', 'jp': './assets/jp/tactical/TACTICAL_META.png', 'tw': './assets/cn/tactical/TACTICAL_META.png'})
