@@ -219,7 +219,7 @@ class DroidCast(Uiautomator2):
 
         if self.is_mumu_over_version_356:
             if self.orientation == 1:
-                image = cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE)
+                image = cv2.rotate(image, cv2.ROTATE_180)
 
         return image
 
@@ -227,13 +227,20 @@ class DroidCast(Uiautomator2):
     def screenshot_droidcast_raw(self):
         self.config.DROIDCAST_VERSION = 'DroidCast_raw'
         shape = (720, 1280)
-        if self.is_mumu_over_version_356:
-            if not self.droidcast_width or not self.droidcast_height:
+        if not self.droidcast_width or not self.droidcast_height:
+            # Runtime device resolution is not cached yet; probe it via
+            # uiautomator2 (the same source _droidcast_update_resolution uses).
+            # Without this, a 1080p/1440p raw stream reshapes into garbage.
+            if self.is_mumu_over_version_356:
                 self._droidcast_update_resolution()
-            if self.droidcast_height and self.droidcast_width:
-                shape = (self.droidcast_height, self.droidcast_width)
+            else:
+                width, height = self.resolution_uiautomator2(cal_rotation=False)
+                self.droidcast_width, self.droidcast_height = width, height
+        if self.droidcast_width and self.droidcast_height:
+            shape = (self.droidcast_height, self.droidcast_width)
 
         rotate = self.is_mumu_over_version_356 and self.orientation == 1
+
 
         image = self.droidcast_session.get(self.droidcast_raw_url(), timeout=3).content
         # DroidCast_raw returns a RGB565 bitmap
@@ -242,10 +249,7 @@ class DroidCast(Uiautomator2):
             arr = np.frombuffer(image, dtype=np.uint16)
             if rotate:
                 arr = arr.reshape(shape)
-                # arr = cv2.rotate(arr, cv2.ROTATE_90_CLOCKWISE)
-                # A little bit faster?
-                arr = cv2.transpose(arr)
-                cv2.flip(arr, 1, dst=arr)
+                arr = cv2.rotate(arr, cv2.ROTATE_180)
             else:
                 arr = arr.reshape(shape)
         except ValueError as e:
