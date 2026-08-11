@@ -15,6 +15,30 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
         # Will be overridden in Device
         pass
 
+    def _native_coord(self, x, y):
+        """Map 720p-space coords to native device pixels.
+
+        The mapping goes through the letterboxed content area (screen_area): a
+        720p point scales into the content box and shifts by its offset. For
+        minitouch/MaaTouch (which self-scale from their server banner to the
+        full display) the point is pre-mapped to the full-frame 720p equivalent
+        so their scaling lands on the content.
+
+        Returns:
+            tuple[int, int]: (x, y) in native device pixels (or full-frame
+            720p for minitouch/MaaTouch).
+        """
+        x1, y1, x2, y2 = self.screen_area
+        cw, ch = x2 - x1, y2 - y1
+        if cw <= 0 or ch <= 0:
+            cw, ch = 1280, 720
+        if self.config.Emulator_ControlMethod in ('minitouch', 'MaaTouch'):
+            width, height = self.screen_size
+            fx = (x1 + x * cw / 1280) * 1280 / width
+            fy = (y1 + y * ch / 720) * 720 / height
+            return int(fx), int(fy)
+        return int(x1 + x * cw / 1280), int(y1 + y * ch / 720)
+
     @cached_property
     def click_methods(self):
         return {
@@ -37,6 +61,13 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
+        from module.device.method.utils import HierarchyButton
+        if not isinstance(button, HierarchyButton):
+            # Button coordinates live in the 720p working space; HierarchyButton
+            # coordinates come straight from the UI hierarchy dump and are already
+            # in native device pixels, so scaling them again would double-scale
+            # (e.g. click at 2x the element position on a 2560x1440 device).
+            x, y = self._native_coord(x, y)
         logger.info(
             'Click %s @ %s' % (point2str(x, y), button)
         )
@@ -67,6 +98,7 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
         self.handle_control_check(button)
         x, y = random_rectangle_point(button.button)
         x, y = ensure_int(x, y)
+        x, y = self._native_coord(x, y)
         duration = ensure_time(duration)
         logger.info(
             'Click %s @ %s, %s' % (point2str(x, y), button, duration)
@@ -105,6 +137,10 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
                 # uiautomator2 should >= 6px, minitouch should >= 5px
                 logger.info('Swipe distance < 10px, dropped')
                 return
+
+        # Distance check stays in 720p space; scale to native pixels afterwards
+        p1 = self._native_coord(*p1)
+        p2 = self._native_coord(*p2)
 
         if method == 'minitouch':
             self.swipe_minitouch(p1, p2)
@@ -151,6 +187,8 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
              swipe_duration=0.25, shake_duration=0.1, name='DRAG'):
         self.handle_control_check(name)
         p1, p2 = ensure_int(p1, p2)
+        p1 = self._native_coord(*p1)
+        p2 = self._native_coord(*p2)
         logger.info(
             'Drag %s -> %s' % (point2str(*p1), point2str(*p2))
         )
@@ -171,4 +209,8 @@ class Control(Hermit, Minitouch, Scrcpy, MaaTouch, NemuIpc):
             logger.warning(f'Control method {method} does not support drag well, '
                            f'falling back to ADB swipe may cause unexpected behaviour')
             self.swipe_adb(p1, p2, duration=ensure_time(swipe_duration * 2))
-            self.click(Button(area=(), color=(), button=area_offset(point_random, p2), name=name), False)
+            # p1/p2 are already native pixels here; click the end point directly,
+            # without the _native_coord() scaling click() would apply a second time.
+            x, y = random_rectangle_point(area_offset(point_random, p2))
+            x, y = ensure_int(x, y)
+            self.click_adb(x, y)
