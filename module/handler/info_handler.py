@@ -181,6 +181,11 @@ class InfoHandler(ModuleBase):
                 continue
             line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
             line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
+            # 720p button labels are only ~15-20px tall; cnocr reads them
+            # unreliably at native size (garbled) but consistently after a 3x
+            # upscale (verified on the shop buy-confirm popup: reads 定 at 3-4x).
+            line_image = cv2.resize(line_image, None, fx=3, fy=3,
+                                    interpolation=cv2.INTER_LANCZOS4)
             text = ocr_model.ocr_for_single_line(line_image)
             if not text:
                 continue
