@@ -1,3 +1,5 @@
+import time
+
 from scipy import signal
 
 from module.base.base import ModuleBase
@@ -9,6 +11,23 @@ from module.handler.assets import *
 from module.logger import logger
 from module.os_handler.assets import CLICK_SAFE_AREA as OS_CLICK_SAFE_AREA
 from module.ui_white.assets import POPUP_CANCEL_WHITE, POPUP_CONFIRM_WHITE, POPUP_SINGLE_WHITE
+
+
+# Popup confirm buttons live in this band in the 720p working space. Covers the
+# default-theme POPUP_CONFIRM (754,518,826,547), POPUP_CONFIRM_WHITE
+# (743,491,796,518), RETIRE_APPEAR_1/2/3 (404-876, 497-529), and the themed
+# 確定 button (702,482,877,540). Excludes the build-screen bottom-right UI
+# (GET_SHIP (1000,631), GAME_TIPS (1009,586)).
+POPUP_CONFIRM_OCR_AREA = (330, 460, 960, 560)
+
+# OCR target words per server. '定' is the reliable JP signal: cnocr reads
+# 確定's 確 as 榷/睢/二 at 720p but reads 定 correctly (verified on 6 captures).
+POPUP_CONFIRM_TEXT = {
+    'cn': ['确定', '确认'],
+    'en': ['OK', 'CONFIRM', 'YES'],
+    'jp': ['確定', '定'],
+    'tw': ['確定', '確認'],
+}
 
 
 def info_letter_preprocess(image):
@@ -90,6 +109,7 @@ class InfoHandler(ModuleBase):
     Popup info
     """
     _popup_offset = (3, 30)
+    _ocr_confirm_last = {}
 
     def handle_popup_confirm(self, name='', offset=None, interval=2):
         if offset is None:
@@ -105,6 +125,82 @@ class InfoHandler(ModuleBase):
             self.device.click(POPUP_CONFIRM_WHITE)
             POPUP_CONFIRM_WHITE.name = POPUP_CONFIRM_WHITE.name[:-len(name) - 1]
             return True
+        # Themed confirm popup (確定/OK) that no template matches: OCR fallback.
+        # Interval-gated so the probe (blue mask + OCR) runs at most once per
+        # `interval` even on screens that carry blue elements in the popup band.
+        return self.handle_popup_confirm_ocr(name, interval=interval)
+
+    def handle_popup_confirm_ocr(self, name='', interval=1.0):
+        """
+        OCR-detect and click a themed popup confirm button that no template matches.
+
+        Finds the blue confirm button (hue 95-130 covers both the default theme and
+        the custom skin's 確定 button) in POPUP_CONFIRM_OCR_AREA, then OCRs the white
+        label inside it and clicks when it reads as a confirm word.
+
+        Returns:
+            bool: If a confirm button was found and clicked.
+        """
+        now = time.time()
+        last = self._ocr_confirm_last.get(name, 0.0)
+        if now - last < interval:
+            return False
+        self._ocr_confirm_last[name] = now
+        import module.config.server as server
+        from module.base.button import Button
+        from module.base.utils import crop, ocr_text_lines
+        from module.ocr.models import OCR_MODEL
+
+        area = POPUP_CONFIRM_OCR_AREA
+        image = crop(self.device.image, area)
+        # Blue confirm button (theme-independent; default POPUP_CONFIRM color
+        # (139,172,215) and the themed button (61-103,104-144,159-227) share hue ~106)
+        hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
+        blue = (hsv[:, :, 0] > 95) & (hsv[:, :, 0] < 130) \
+            & (hsv[:, :, 1] > 80) & (hsv[:, :, 2] > 110)
+        if not blue.any():
+            return False
+        bys, bxs = np.where(blue)
+        bx1, by1, bx2, by2 = bxs.min(), bys.min(), bxs.max(), bys.max()
+        button_image = image[by1:by2 + 1, bx1:bx2 + 1]
+        mask = button_image.min(axis=2) > 150
+        if mask.sum() < 20:
+            return False
+        lines = ocr_text_lines(mask)
+        if not lines:
+            return False
+
+        targets = POPUP_CONFIRM_TEXT.get(server.server, POPUP_CONFIRM_TEXT['cn'])
+        lang = 'azur_lane' if server.server == 'en' else 'cnocr'
+        ocr_model = OCR_MODEL.__getattribute__(lang)
+
+        for x1, y1, x2, y2 in lines:
+            # Guard against the degenerate crop that crashes mxnet's pooling op
+            # (same guard as the quit OCR; the e704262 fix).
+            if (x2 - x1 + 1) * 32 < 8 * (y2 - y1 + 1):
+                continue
+            line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
+            line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
+            # 720p button labels are only ~15-20px tall; cnocr reads them
+            # unreliably at native size (garbled) but consistently after a 3x
+            # upscale (verified on the shop buy-confirm popup: reads 定 at 3-4x).
+            line_image = cv2.resize(line_image, None, fx=3, fy=3,
+                                    interpolation=cv2.INTER_LANCZOS4)
+            text = ocr_model.ocr_for_single_line(line_image)
+            if not text:
+                continue
+            text_str = ''.join(text).replace(' ', '').upper()
+            if any(target in text_str for target in targets):
+                ax = area[0] + bx1 + (x1 + x2) // 2
+                ay = area[1] + by1 + (y1 + y2) // 2
+                cx1, cy1 = area[0] + bx1 + x1, area[1] + by1 + y1
+                cx2, cy2 = area[0] + bx1 + x2, area[1] + by1 + y2
+                logger.info(f'OCR detected confirm text "{text_str}" at ({ax}, {ay})')
+                # device.click() requires a Button (random_rectangle_point(button.button))
+                self.device.click(Button(area=(cx1, cy1, cx2, cy2), color=(),
+                                         button=(cx1, cy1, cx2, cy2), name='POPUP_CONFIRM_OCR'))
+                return True
+
         return False
 
     def handle_popup_cancel(self, name='', offset=None, interval=2):

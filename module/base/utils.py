@@ -651,6 +651,70 @@ def crop(image, area, copy=True):
         return image
 
 
+def ocr_text_lines(mask):
+    """
+    Group white text pixels into text line bounding boxes.
+
+    Pause-menu button text is white, and line_split() cannot be used here
+    because the translucent pause panel leaves no fully blank rows.
+    Instead, group bright pixels by rows, then by columns within each row band.
+
+    Args:
+        mask (np.ndarray): bool array, shape (height, width), True on text pixels.
+
+    Returns:
+        list[tuple]: [(x1, y1, x2, y2), ...], coordinates relative to the mask.
+    """
+    lines = []
+    # Split rows into bands, 3 blank rows end a band
+    row_hit = mask.any(axis=1)
+    bands = []
+    in_band = False
+    gap = 0
+    for y, hit in enumerate(row_hit):
+        if hit:
+            if not in_band:
+                y1 = y
+                in_band = True
+            gap = 0
+        elif in_band:
+            gap += 1
+            if gap > 2:
+                bands.append((y1, y - 1))
+                in_band = False
+    if in_band:
+        bands.append((y1, len(row_hit) - 1))
+
+    for y1, y2 in bands:
+        col_hit = mask[y1:y2 + 1].any(axis=0)
+        # Character gaps grow with font size; merge columns within ~1/4 of the
+        # text height so characters of one word stay in a single line. The 22px
+        # 720p quit text has 2-3px inter-character gaps; the old 3px limit sat
+        # exactly at the split boundary, so wider-spaced themes fragmented the
+        # word into per-character boxes that OCR could not read.
+        gap_limit = max(4, (y2 - y1) // 4)
+        in_col = False
+        gap = 0
+        for x, hit in enumerate(col_hit):
+            if hit:
+                if not in_col:
+                    x1 = x
+                    in_col = True
+                gap = 0
+            elif in_col:
+                gap += 1
+                if gap > gap_limit:
+                    x2 = x - 1
+                    if x2 - x1 >= 5 and y2 - y1 >= 8:
+                        lines.append((x1, y1, x2, y2))
+                    in_col = False
+        if in_col:
+            x2 = len(col_hit) - 1
+            if x2 - x1 >= 5 and y2 - y1 >= 8:
+                lines.append((x1, y1, x2, y2))
+    return lines
+
+
 def resize(image, size):
     """
     Resize image like pillow image.resize(), but implement in opencv.
