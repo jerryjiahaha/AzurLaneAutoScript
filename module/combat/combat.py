@@ -11,11 +11,28 @@ from module.combat.submarine import SubmarineCall
 from module.combat_ui.assets import *
 from module.handler.auto_search import AutoSearchHandler
 from module.logger import logger
+from module.ocr.models import OCR_MODEL
 from module.map.assets import MAP_OFFENSIVE
 from module.retire.retirement import Retirement
 from module.statistics.azurstats import DropImage
 from module.template.assets import TEMPLATE_COMBAT_LOADING
 from module.ui.assets import BACK_ARROW, EXERCISE_CHECK, MUNITIONS_CHECK
+
+# Pause-menu quit button text per server, used by _ocr_detect_quit() to find the
+# quit button via OCR instead of per-theme templates.
+# The current game shows "退出战斗" (CN/TW) / "戦闘中止" (JP) / "Give Up" (EN);
+# shorter variants are kept because OCR may only recognize part of the text,
+# and "撤退" covers older game versions.
+QUIT_TEXT_BY_SERVER = {
+    'cn': ['退出战斗', '退出', '撤退'],
+    'en': ['GIVEUP', 'GIVE UP', 'GIVE'],
+    # Single characters are kept because cnocr sometimes misreads 止 as ‖/二
+    # at 720p (live exercise captures), which would miss the whole word match
+    # and leave the retreat un-clicked. The quit area only contains the pause
+    # menu buttons, so 戦/中/止 appearing there is the quit button.
+    'jp': ['戦闘中止', '中止', '戦', '中', '止'],
+    'tw': ['退出战斗', '退出', '撤退'],
+}
 
 
 class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatManual, AutoSearchHandler):
@@ -142,6 +159,10 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
         timer = self.get_interval_timer(QUIT, interval=interval)
         if not timer.reached():
             return False
+        # OCR detection — works with any battle UI theme, no template extraction needed
+        if self._ocr_detect_quit():
+            timer.reset()
+            return True
         if QUIT.match_luma(self.device.image, offset=offset):
             self.device.click(QUIT)
             timer.reset()
@@ -201,11 +222,78 @@ class Combat(Level, HPBalancer, Retirement, SubmarineCall, CombatAuto, CombatMan
             return True
         return False
 
+    def _ocr_detect_quit(self):
+        """
+        OCR-find and click the quit button in the pause menu.
+        Returns True if quit text was found and clicked.
+
+        This handles the pause-menu quit button ("退出战斗"/"戦闘中止"/"Give Up")
+        which varies by battle UI theme. The confirmation popup after this
+        (QUIT_RECONFIRM) is universal and handled separately by
+        handle_combat_quit_reconfirm().
+        """
+        import module.config.server as server
+        from module.base.utils import crop
+        from module.base.utils import ocr_text_lines
+        from module.base.button import Button
+
+        area = QUIT_OCR_AREA.area  # (x1, y1, x2, y2)
+        image = crop(self.device.image, area)
+        # Quit button text is white, on colored buttons over a dimmed battle screen.
+        # min(R, G, B) > 200 selects white text regardless of image channel order,
+        # which differs between screenshot methods. 200 misses the anti-aliased
+        # stroke cores of text downscaled to the 720p working space (measured on the
+        # stuck capture: text pixels span 100-255, the cores at 150-200), leaving
+        # unreadable per-character fragments, so the 720p working space needs the
+        # lower 150 bound.
+        mask = image.min(axis=2) > 150
+        lines = ocr_text_lines(mask)
+        if not lines:
+            return False
+
+        targets = QUIT_TEXT_BY_SERVER.get(server.server, QUIT_TEXT_BY_SERVER['cn'])
+        # azur_lane is alphanumeric-only (game UI fonts); cn/jp/tw quit text is CJK,
+        # so the general cnocr model is required
+        lang = 'azur_lane' if server.server == 'en' else 'cnocr'
+        ocr_model = OCR_MODEL.__getattribute__(lang)
+
+        for x1, y1, x2, y2 in lines:
+            line_image = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
+            line_image[mask[y1:y2 + 1, x1:x2 + 1]] = 255
+            # cnocr resizes to a fixed height of 32; a slice narrower than 1/4 of
+            # its height collapses to a sub-8px width and crashes mxnet's pooling
+            # op (kernel size 2 exceeds input). The quit text is always wider.
+            if (x2 - x1 + 1) * 32 < 8 * (y2 - y1 + 1):
+                continue
+            text = ocr_model.ocr_for_single_line(line_image)
+            if not text:
+                continue
+            text_str = ''.join(text).replace(' ', '').upper()
+            if any(target in text_str for target in targets):
+                cx = area[0] + (x1 + x2) // 2
+                cy = area[1] + (y1 + y2) // 2
+                bx1, by1, bx2, by2 = area[0] + x1, area[1] + y1, area[0] + x2, area[1] + y2
+                logger.info(f'OCR detected quit text "{text_str}" at ({cx}, {cy})')
+                # device.click() requires a Button (random_rectangle_point(button.button));
+                # a raw (cx, cy) tuple raises AttributeError, so click the text box as a
+                # Button. file=None skips resource loading.
+                self.device.click(Button(area=(bx1, by1, bx2, by2), color=(),
+                                         button=(bx1, by1, bx2, by2), name='QUIT_OCR_AREA'))
+                return True
+
+        return False
+
     def handle_combat_quit_reconfirm(self, interval=2):
         # QUIT_RECONFIRM interval should shorter than QUIT,
         # so multiple retries can be made during the interval of QUIT
         if self.appear_then_click(QUIT_RECONFIRM, offset=(20, 20), interval=interval):
             # reset QUIT timer to avoid duplicate QUIT clicks canceling QUIT_RECONFIRM
+            self.interval_reset(QUIT)
+            return True
+        # Themed retreat-confirm popup (本当に撤退しますか + blue 確定 button): the
+        # QUIT_RECONFIRM template does not match it (live screen: sim 0.446), so
+        # OCR-find the confirm button like handle_popup_confirm does.
+        if self.handle_popup_confirm_ocr('QUIT_RECONFIRM'):
             self.interval_reset(QUIT)
             return True
         return False
