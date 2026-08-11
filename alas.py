@@ -65,12 +65,16 @@ class AzurLaneAutoScript:
             exit(1)
 
     def run(self, command, skip_first_screenshot=False):
+        self.device.error_tracker.start_session(command)
+        success = False
         try:
             if not skip_first_screenshot:
                 self.device.screenshot()
             self.__getattribute__(command)()
+            success = True
             return True
         except TaskEnd:
+            success = True
             return True
         except GameNotRunningError as e:
             logger.warning(e)
@@ -114,6 +118,12 @@ class AzurLaneAutoScript:
             )
         except RequestHumanTakeover:
             logger.critical('Request human takeover')
+            # Debug module: capture the case (respects Error_SaveError) and run
+            # the agent on it, mirroring the other error paths.
+            try:
+                self.save_error_log()
+            except Exception as e:
+                logger.warning(f'[Debug] Save error log failed: {e}')
             raise CriticalError(
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> RequestHumanTakeover",
@@ -125,6 +135,11 @@ class AzurLaneAutoScript:
                 title=f"Alas <{self.config_name}> crashed",
                 content=f"<{self.config_name}> Exception occured",
             )
+        finally:
+            # Debug module: purge the session archive on success; on failure the
+            # archive stays on disk and is promoted into the error case by
+            # save_error_log() -> error_tracker.finalize().
+            self.device.error_tracker.end_session(success=success)
 
     def save_error_log(self):
         """
@@ -158,6 +173,17 @@ class AzurLaneAutoScript:
 
             # Debug module: move any staged candidate frames into the case and
             # run the case agent (analysis + rule-based auto-fix). Never raises.
+            self._debug_agent(folder)
+
+    def _debug_agent(self, folder):
+        """Debug module: move staged candidate frames into a formal case dir and
+        run the case agent (analysis + rule-based auto-fix). Never raises."""
+        try:
+            moved = self.device.error_tracker.finalize(folder)
+            from module.debug.agent import run_agent
+            run_agent(folder, device=self.device, config=self.config, moved_frames=moved)
+        except Exception as e:
+            logger.warning(f'[Debug] Case finalize/agent failed: {e}')
 
     def restart(self):
         from module.handler.login import LoginHandler
