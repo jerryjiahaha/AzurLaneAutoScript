@@ -40,6 +40,18 @@ class AdbManager(DeployConfig):
 
         emulator = EmulatorConnect(adb=self.adb)
         if self.ReplaceAdb:
+            if self.GentleAdbReplace:
+                try:
+                    devices = emulator.devices()
+                except Exception:
+                    devices = []
+                if devices:
+                    logger.hr('Devices detected, skip ADB replace', 1)
+                    logger.hr('ADB Connect', 1)
+                    emulator.brute_force_connect()
+                    return
+                else:
+                    logger.hr('No devices detected, fallback to ADB replace', 1)
             logger.hr('Replace ADB', 1)
             emulator.adb_replace()
         elif self.AutoConnect:

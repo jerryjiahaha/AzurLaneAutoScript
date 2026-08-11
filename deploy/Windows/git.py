@@ -1,7 +1,9 @@
 import configparser
 import os
+import glob
+import tempfile
 
-from deploy.Windows.config import DeployConfig
+from deploy.Windows.config import DeployConfig, ExecutionError
 from deploy.Windows.logger import Progress, logger
 from deploy.Windows.utils import cached_property
 from deploy.git_over_cdn.client import GitOverCdnClient
@@ -98,16 +100,53 @@ class GitManager(DeployConfig):
         for lock_file in [
             './.git/index.lock',
             './.git/HEAD.lock',
-            './.git/refs/heads/master.lock',
-        ]:
+        ] + glob.glob('./.git/refs/heads/*.lock'):
             if os.path.exists(lock_file):
                 logger.info(f'Lock file {lock_file} exists, removing')
                 os.remove(lock_file)
-        self.execute(f'"{self.git}" reset --hard {source}/{branch}')
+        # Detect current branch
+        current = self.subprocess_execute([
+            self.git, 'rev-parse', '--abbrev-ref', 'HEAD'
+        ]).strip()
+        if current == 'master':
+            result = self.subprocess_execute([
+                self.git, 'rev-parse', '--verify', 'refs/heads/custom'
+            ]).strip()
+            if result:
+                self.execute(f'"{self.git}" checkout custom')
+            else:
+                self.execute(f'"{self.git}" checkout -b custom')
+        # Reset master to upstream
+        self.execute(f'"{self.git}" branch -f master {source}/master')
+        # Check if there are local commits to preserve
+        result = self.subprocess_execute([self.git, 'rev-list', '--count', f'{source}/master..HEAD']).strip()
+        local_commits = int(result) if result else 0
+        if local_commits == 0:
+            # No local commits — fast-forward is safe
+            self.execute(f'"{self.git}" merge --ff-only {source}/master')
+        else:
+            # Dry-run rebase in a temporary worktree
+            temp_dir = tempfile.mkdtemp(prefix='alas_rebase_check_')
+            try:
+                self.subprocess_execute([self.git, 'worktree', 'add', '--detach', temp_dir, 'HEAD'])
+                result = self.subprocess_execute(
+                    [self.git, 'rebase', f'{source}/master'],
+                    cwd=temp_dir
+                )
+                if 'CONFLICT' in result:
+                    # Abort the temp worktree rebase
+                    self.subprocess_execute([self.git, 'rebase', '--abort'], cwd=temp_dir)
+                    logger.error('Rebase conflict detected in dry-run — manual resolution required')
+                    raise RuntimeError(
+                        f'Rebase conflict when rebasing onto {source}/master — manual resolution required'
+                    )
+            finally:
+                self.subprocess_execute([self.git, 'worktree', 'remove', temp_dir, '--force'])
+                if os.path.exists(temp_dir):
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+            # Apply the verified rebase to the actual working tree
+            self.execute(f'"{self.git}" rebase {source}/master')
         Progress.GitReset()
-        # Since `git fetch` is already called, checkout is faster
-        if not self.execute(f'"{self.git}" checkout {branch}', allow_failure=True):
-            self.execute(f'"{self.git}" pull --ff-only {source} {branch}')
         Progress.GitCheckout()
 
         logger.hr('Show Version', 1)
