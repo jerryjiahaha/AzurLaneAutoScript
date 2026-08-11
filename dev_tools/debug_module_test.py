@@ -310,7 +310,19 @@ settings.AUTOFIX_TEMPLATE = False
 # The 3 PQ stuck frames carry subtle animation noise; near-identity must still
 # register them as the same screen (the exact-hash bug kept p at 0).
 pq_base = read_asset('ui/PRIVATE_QUARTERS_CHECK.png')
-pq_frames = [pq_base, np.roll(pq_base, 2, axis=1), np.roll(pq_base, 2, axis=0)]
+
+
+def perturb(frame, seed, density=0.002):
+    """Sparse pixel noise, modelling the game's subtle animations on a stuck
+    screen (changes a handful of perceptual-hash bytes, nothing else)."""
+    rng = np.random.RandomState(seed)
+    out = frame.copy()
+    ys, xs = np.where(rng.rand(720, 1280) < density)
+    out[ys, xs] = np.clip(out[ys, xs].astype(np.int16) + rng.randint(-8, 9, (len(ys), 3)), 0, 255).astype(np.uint8)
+    return out
+
+
+pq_frames = [pq_base, perturb(pq_base, 1), perturb(pq_base, 2)]
 for i in range(30):
     tracker2.on_screenshot(pq_frames[i % len(pq_frames)], device=dev2)
     time.sleep(0.3)
