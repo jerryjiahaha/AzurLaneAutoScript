@@ -509,11 +509,17 @@ class RewardTacticalClass(Dock):
                         self.device.sleep((0.3, 0.5))
                         self.device.click(TACTICAL_SKILL_START)
                     else:
-                        # Every trainable skill has been tried and rejected (or
-                        # none exist): a 学習開始 here would bounce the wizard.
-                        # Count it as a bounce so the cancel guard fires quickly.
-                        logger.info('All trainable skills rejected, bouncing the wizard')
-                        self._jp_wizard_tries += 1
+                        # No trainable skill (all maxed) or every candidate was
+                        # rejected (ship level cap): stop adding students and
+                        # leave the skill-select. Mirror the legacy SKILL_CONFIRM
+                        # path (study_finished + BACK_ARROW) instead of routing
+                        # through the cancel guard, whose book_empty flag would
+                        # delay the whole task to tomorrow.
+                        logger.info('No trainable skill, stop adding students')
+                        study_finished = True
+                        self.device.click(BACK_ARROW)
+                        self._jp_skill_index = 0
+                        self._jp_skill_seen = False
                     self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
                     continue
                 # C: final class-start confirm popup (blue 確定) — the class starts after this
