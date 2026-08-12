@@ -490,7 +490,14 @@ class RewardTacticalClass(Dock):
                     if skill is not None:
                         self.device.click(skill)
                         self.device.sleep((0.3, 0.5))
-                    self.device.click(TACTICAL_SKILL_START)
+                        self.device.click(TACTICAL_SKILL_START)
+                    else:
+                        # No trainable skill (all maxed / ship level cap): a
+                        # 学習開始 here would bounce the wizard. Count it as a
+                        # bounce so the existing cancel guard fires quickly
+                        # instead of looping for the full guard window.
+                        logger.info('No trainable skill, bouncing the wizard')
+                        self._jp_wizard_tries += 1
                     self.interval_reset([TACTICAL_CLASS_START, BOOK_EMPTY_POPUP])
                     continue
                 # C: final class-start confirm popup (blue 確定) — the class starts after this
