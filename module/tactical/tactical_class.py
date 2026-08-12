@@ -488,8 +488,13 @@ class RewardTacticalClass(Dock):
                 if self.appear(TACTICAL_SKILL_START, offset=(20, 20), interval=2):
                     skill = self.find_not_full_level_skill(skip_first_screenshot=True)
                     if skill is not None:
-                        self.device.click(skill)
-                        self.device.sleep((0.3, 0.5))
+                        # Click only when not already selected: clicking an
+                        # already-selected skill toggles it off, and 学習開始
+                        # then bounces the wizard. Reuse the same selection
+                        # check as the non-JP skill-confirm path.
+                        if not self.check_skill_selected(skill, self.device.image):
+                            self.device.click(skill)
+                            self.device.sleep((0.3, 0.5))
                         self.device.click(TACTICAL_SKILL_START)
                     else:
                         # No trainable skill (all maxed / ship level cap): a
@@ -599,7 +604,10 @@ class RewardTacticalClass(Dock):
                 self.interval_timer.pop(DOCK_CHECK.name, None)
                 self.interval_reset([BOOK_EMPTY_POPUP, DOCK_CHECK], interval=3)
                 continue
-            if self.appear(SKILL_CONFIRM, offset=(20, 20), interval=3):
+            # On JP the skill-confirm screen is handled by the class-start wizard
+            # (TACTICAL_SKILL_START); SKILL_CONFIRM overlaps it and would fire a
+            # second, competing selection pass that toggles the skill off.
+            if self.config.SERVER != 'jp' and self.appear(SKILL_CONFIRM, offset=(20, 20), interval=3):
                 # If not enable or can not find a skill
                 if self.config.AddNewStudent_Enable:
                     if self._tactical_skill_choose():
